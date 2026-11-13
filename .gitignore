@@ -1,0 +1,56 @@
+# Sw8nth .gitignore (2026-11-12)
+# What is NOT in this repository, and why: see re/HANDOFF.md, "Build, verify, run".
+
+# --- Original programs, and anything that contains or is derived from them (not ours to distribute).
+#     Put swinth.prg and Jumpman.sid in sources/; re/c64u/prep_originals.py makes re/prep/ from them.
+/sources/
+/release/
+/re/input/
+/re/prep/
+/re/fixed/input/
+/re/fixed/raw/
+/re/fixed/songs/
+/re/fixed/songs.bin
+/re/out/*.s
+/re/out/*.bin
+/re/out/raw/
+/re/out/songs/
+/re/c64u/ref/*.prg
+/re/archive/
+
+# --- Release binaries: attach sw8nth.d64 / Sw8nth.zip to a GitHub Release instead
+/Final Version/*.d64
+/Final Version/*.prg
+/Final Version/*.zip
+
+# --- Build output (re/c64u/build.py writes all of these)
+/re/build/
+/re/c64u/build_info.json
+/re/c64u/xconf.inc
+/re/c64u/xtabs.inc
+/re/c64u/xswtab.inc
+/re/c64u/xjingle.inc
+/re/c64u/xplayer.bin
+/re/c64u/xplayer.cfg
+/re/c64u/xplayer.lbl
+/re/c64u/xplayer.lst
+/re/c64u/xplayer.map
+/re/c64u/xplayer.o
+
+# --- Arrangement sources and data measured from the recordings (scores, basic-pitch output, alignments)
+/re/transcribe/scores/
+/re/transcribe/renders/
+*_basic_pitch.csv
+*_basic_pitch.mid
+*.npy
+bp_tuned/
+*.wav
+*.flac
+*.log
+
+# --- Local tools and environment
+/re/venv/
+/re/tools/
+/re/brief_*.md
+__pycache__/
+*.pyc

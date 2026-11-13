@@ -1,0 +1,1 @@
+`v2_pre_reu.prg` is the single-PRG build with songs 1, 4, 6, 7, 8 and 9, as the user listened to it on 2026-11-07. It is the bit-exact reference for the REU build: `verify.py` requires identical SID output on all 8 SIDs, write for write.
