@@ -22,6 +22,10 @@ BUF = 0xE000                 # song block buffer in the player (RAM under KERNAL
 BUF_MAX = 0xFFF0 - BUF       # player writes $FFFA-$FFFF itself
 # 2026-11-12 GitHub: cc65 from re/tools/ if present, else from PATH. was: TOOLS = 're/tools/'
 TOOLS = ROOT + 're/tools/' if os.path.exists(ROOT + 're/tools/ca65') else ''
+# 2026-12-06: the local ca65 was compiled with its asminc dir in a long-gone scratchpad, so .macpack
+# longbranch failed. asminc/ from the same cc65 2.19 source now sits in re/tools/asminc/.
+if TOOLS and os.path.isdir(TOOLS + 'asminc'):
+    os.environ.setdefault('CA65_INC', TOOLS + 'asminc')
 # 2026-11-12 GitHub: made by prep_originals.py. was: PLAYER_S = 're/out/player.s'
 PLAYER_S = ROOT + 're/prep/player.s'
 
@@ -111,11 +115,16 @@ def gen_swish():
     assert lines[19:21] == [b'', b'']
     tail = b' + -   CHANGES LENGTH OF TAIL'
     lines = lines[1:16] + [tail] + new + lines[17:19] + [b' 01-99 PLAYS THAT SONG'] + lines[20:]
+    # 2026-12-06 PAL/NTSC: T after M; the blank line before the credit goes (24 lines is the limit;
+    # the credit moves to the credits screen in the next step)
+    assert lines[18] == b' M     TOGGLES SID METERS' and lines[-2] == b'' and lines[-1].endswith(b'MUSIC FROM SYNTH SAMPLE')
+    lines = lines[:19] + [b' T     TOGGLES PAL PITCH CORRECTION'] + lines[19:-2] + lines[-1:]
     assert all(len(l.replace(b'\x9a', b'').replace(b'\x8e', b'')) < 40 for l in lines)
     txt = b'\r'.join(lines) + b'\x00'
     assert txt.count(b'\r') <= 23
-    for k in range(0, len(txt), 24):
-        L.append('%s .byte %s' % ('xtitle:' if k == 0 else '      ', ','.join('$%02X' % x for x in txt[k:k + 24])))
+    # 2026-12-06 screens: xtitle is no longer used (the title is the KEYS screen, xscreens.py). was:
+    # for k in range(0, len(txt), 24):
+    #     L.append('%s .byte %s' % ('xtitle:' if k == 0 else '      ', ','.join('$%02X' % x for x in txt[k:k + 24])))
     open(HERE + 'xswtab.inc', 'w').write('\n'.join(L) + '\n')
 
 
@@ -204,6 +213,8 @@ def main():
     sys.path.insert(0, HERE)
     import xjingle
     njb = xjingle.gen_inc(HERE + 'xjingle.inc')         # v5 startup jingles
+    import xscreens
+    xscreens.gen_inc(HERE + 'xscreens.inc')             # 2026-12-06: startup / keys / credits screens
     nbytes = gen_songs()
     xbin, lab = assemble()
     prg = bytearray(open(SRC_PRG, 'rb').read())
@@ -253,8 +264,14 @@ def main():
     patch(0x1035, [0x4C, 0x91, 0x0E], [0x4C, k & 0xFF, k >> 8], 'main loop hook')
     k = lab['xnext']                     # v5: next song by number (1..seqlen), see xswish.s
     patch(0x0E91, [0xAD, 0xDB, 0x02, 0xC9, 0x00, 0xD0, 0x24], [0x4C, k & 0xFF, k >> 8], 'next-song hook')
-    k = lab['xtitle']
-    patch(0x0E23, [0xA9, 0x41, 0x85, 0xFB, 0xA9, 0x11, 0x85, 0xFC], [0xA9, k & 0xFF, 0x85, 0xFB, 0xA9, k >> 8, 0x85, 0xFC], 'title text')
+    # 2026-12-06 screens: the title is the KEYS screen (xscreen.s), so the title text patch went. was:
+    # k = lab['xtitle']
+    # patch(0x0E23, [0xA9, 0x41, 0x85, 0xFB, 0xA9, 0x11, 0x85, 0xFC], [0xA9, k & 0xFF, 0x85, 0xFB, 0xA9, k >> 8, 0x85, 0xFC], 'title text')
+    # $0E16 LDA #$93 / JSR $FFD2 / LDA (#0) -> JSR xkeyscr / JMP $0E3C (clear, black, print loop skipped)
+    k = lab['xkeyscr']
+    patch(0x0E16, [0xA9, 0x93, 0x20, 0xD2, 0xFF, 0xA9], [0x20, k & 0xFF, k >> 8, 0x4C, 0x3C, 0x0E], 'title = keys screen')
+    k = lab['xtget']                     # title wait loop: C = credits, STOP = exit with BASIC's colours
+    patch(0x0E3C, [0x20, 0xE4, 0xFF], [0x20, k & 0xFF, k >> 8], 'title key')
     out = bytes(prg) + xbin
     end = END + len(xbin)
     assert end < 0x8F00

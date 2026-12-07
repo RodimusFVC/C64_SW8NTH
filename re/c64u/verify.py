@@ -60,7 +60,8 @@ def chip_of(addr):
 class Machine:
     """songs_dir set = v3 REU build: emulate the REU (DMA via $DF01) and the KERNAL calls the loader
     uses (SETLFS/SETNAM/LOAD/CHROUT, trapped), then run the real startup path xinit -> relocator."""
-    def __init__(self, prg, songs_dir=None, skip=(), sid8=True, reu_kb=512):
+    # 2026-12-06: vid = what paldetect answers (0 NTSC, 1 PAL, 2 PAL-N). was: (self, prg, songs_dir=None, skip=(), sid8=True, reu_kb=512)
+    def __init__(self, prg, songs_dir=None, skip=(), sid8=True, reu_kb=512, vid=0):
         m = bytearray(65536)
         d = open(prg, 'rb').read()
         m[0x0801:0x0801 + len(d) - 2] = d[2:]
@@ -81,10 +82,14 @@ class Machine:
         L = info['labels']
         # v5: things the emulator has no hardware for: the 8-SID probe (SID readback) gives the
         # answer asked for; waits on the jiffy clock / the jingle IRQ return at once.
-        self.ltraps = {L['sid8detect']: ('c', 0 if sid8 else 1), L['delay']: None, L['jwait']: None} if songs_dir else {}
+        # was: self.ltraps = {L['sid8detect']: ('c', 0 if sid8 else 1), L['delay']: None, L['jwait']: None} if songs_dir else {}
+        # 2026-12-06: paldetect (raster + CIA timing, no hardware here) answers vid in A
+        self.ltraps = {L['sid8detect']: ('c', 0 if sid8 else 1), L['delay']: None, L['jwait']: None,
+                       L['paldetect']: ('a', vid)} if songs_dir else {}
         self.dma = []
         self.chrout = []
         self.lfs = self.nam = None
+        self.drv, self.st = [], []                # 2026-12-06 drive error channel calls
         if songs_dir:
             m[0xBA] = 8
             self.call(info['labels']['xinit'], ())      # loader, then JMP $1301 (relocator)
@@ -117,6 +122,22 @@ class Machine:
             self.nam = bytes(m[a:a + c.a]).decode('ascii').lower()
         elif c.pc == 0xFFD2:
             self.chrout.append(c.a)
+        elif c.pc == 0xFFF0:                      # 2026-12-06 PLOT (cursor): a line break in the log
+            assert c.c == 0
+            self.chrout.append(0x0D)
+        # 2026-12-06 drive error channel (drvclr): OPEN / CHKIN / CHRIN (a status line) / CLRCHN / CLOSE
+        elif c.pc == 0xFFC0:
+            self.drv.append(('open', self.lfs, self.nam)); c.c = 0
+        elif c.pc == 0xFFC6:
+            self.drv.append(('chkin', c.x)); c.c = 0; self.st = list(b'62,FILE NOT FOUND,00,00\r')
+        elif c.pc == 0xFFCF:
+            c.a = self.st.pop(0); c.c = 0
+            if c.a == 0x0D:
+                self.drv.append(('read', 'status'))
+        elif c.pc == 0xFFCC:
+            self.drv.append(('clrchn',))
+        elif c.pc == 0xFFC3:
+            self.drv.append(('close', c.a))
         elif c.pc == 0xFFD5:
             path = os.path.join(self.songs_dir, self.nam + '.prg')
             self.loads.append(self.nam)
@@ -136,8 +157,10 @@ class Machine:
     def call(self, pc, stops, x=None, maxsteps=5_000_000):
         c = self.cpu
         c.sp = 0xFF
-        if not stops:                         # JSR-style: return to sentinel $FFF0
-            c.push(0xFF); c.push(0xEF); stops = (0xFFF0,)
+        # 2026-12-06: sentinel $FFF3 (was $FFF0 = KERNAL PLOT, which the startup screen calls now). was:
+        # if not stops: c.push(0xFF); c.push(0xEF); stops = (0xFFF0,)
+        if not stops:                         # JSR-style: return to sentinel $FFF3
+            c.push(0xFF); c.push(0xF2); stops = (0xFFF3,)
         c.pc = pc
         if x is not None:
             c.x = x
@@ -145,7 +168,9 @@ class Machine:
         while c.pc not in stops:
             if c.pc in self.ltraps:              # v5 label traps: RTS (optionally set carry)
                 t = self.ltraps[c.pc]
-                if t:
+                if t and t[0] == 'a':             # 2026-12-06
+                    c.a = t[1]
+                elif t:
                     c.c = t[1]
                 lo = c.pull(); hi = c.pull(); c.pc = ((lo | hi << 8) + 1) & 0xFFFF
                 continue
@@ -191,9 +216,9 @@ def songs_spec(solo=False):
     return out
 
 
-def session(prg, plan, maxsec=200, songs_dir=None, skip=(), sid8=True):
+def session(prg, plan, maxsec=200, songs_dir=None, skip=(), sid8=True, vid=0):   # 2026-12-06: vid
     """plan: list of (cmd, stop_after_ticks or None). None = run until the player ends it."""
-    M = Machine(prg, songs_dir, skip, sid8)
+    M = Machine(prg, songs_dir, skip, sid8, vid=vid)   # was: Machine(prg, songs_dir, skip, sid8)
     M.cmd(0x0A)
     for _ in range(300):
         if M.m[0x02DB] == 0:
@@ -218,8 +243,8 @@ def session(prg, plan, maxsec=200, songs_dir=None, skip=(), sid8=True):
     return M, marks
 
 
-def ref_log(marks, sid1_writes, solo=False):
-    X = xdata.XRef(songs_spec(solo))
+def ref_log(marks, sid1_writes, solo=False, pal=False):      # 2026-12-06: pal
+    X = xdata.XRef(songs_spec(solo), pal=pal)   # was: xdata.XRef(songs_spec(solo))
     vol_at = {}
     for t, a, v in sid1_writes:
         if a == 0xD418:
@@ -517,6 +542,8 @@ def check_v5():
         dirok = all(M.m[L['dlenL'] + i] | M.m[L['dlenH'] + i] << 8 == len(open(NEW_SONGS + 'song-%02d.prg' % (i + 1), 'rb').read()) - 2
                     for i in range(ns))
         j = nb == want_banks and ns == fit and M.loads == exp_loads and dirok
+        # 2026-12-06: the failed last LOAD is followed by one read of the drive's error channel
+        j &= M.drv == [('open', (15, 8, 15), ''), ('chkin', 15), ('read', 'status'), ('clrchn',), ('close', 15)]
         print('  J/K REU %5d KB: banks %3d, songs %2d of %d, loads %s..%s, directory ok %s : %s'
               % (kb, nb, ns, nfiles, M.loads[0], M.loads[-1], dirok, 'PASS' if j else 'FAIL'))
         print('    screen: %r' % txt)
@@ -582,11 +609,192 @@ def check_v5():
     return ok
 
 
+FREQ = {0: 0, 1: 0, 7: 7, 8: 7, 14: 14, 15: 14}     # 2026-12-06: frequency register -> voice offset
+
+
+def ss_pal(log, marks, reset):
+    """2026-12-06: what SID1 gets on a PAL machine with retune on, from the unpatched player's writes
+    [(t, reg, v)]: a frequency write = the voice's shadow pair scaled, lo then hi (xplayer.s mpair).
+    reset: the 8-SID edition zeroes the shadows with the registers on every command (xsilence); the
+    player writes nothing on a command, so a reset applies to writes after that tick."""
+    cmds = sorted(t for t, k, v in marks if k == 'cmd')
+    sh, out = [0] * 16, []
+    for t, a, v in log:
+        while reset and cmds and cmds[0] < t:
+            sh = [0] * 16; cmds.pop(0)
+        if a in FREQ:
+            sh[a] = v
+            o = FREQ[a]
+            f = xdata.pal_scale(sh[o] | sh[o + 1] << 8)
+            out += [(t, o, f & 0xFF), (t, o + 1, f >> 8)]
+        else:
+            out.append((t, a, v))
+    return out
+
+
+def check_pal():
+    """2026-12-06 PAL/NTSC.
+    N0 fscale == xdata.pal_scale (every 13th value + ends), X preserved
+    N1 PAL, 8 SIDs, retune on: SID1 L and R == ss_pal(unpatched player), chips 1-3 L == R == XRef(pal)
+    N2 PAL, no 8 SIDs (plain Swinth): SID1 == ss_pal(unpatched player), no shadow resets
+    N3 PAL jingles == xjingle.play_model(pal=True)
+    N4 detection: NTSC / PAL / PAL-N -> vidstd, retune, screen line
+    N5 T: PAL toggles retune and sets rtpend, the next tick rewrites SID1's 3 pairs (unscaled after
+       the first T); NTSC / PAL-N: T does nothing"""
+    ok = True
+    L = info['labels']
+    sl, sr = info['sids_l'], info['sids_r']
+    print('== PAL / NTSC (2026-12-06)')
+    # N0
+    M = Machine(NEW, NEW_SONGS, vid=1)
+    bad = []
+    for f in list(range(0, 0x10000, 13)) + [0xFFFF, 0xFFFE, 0xF690, 0xF691, 0x0001]:
+        M.cpu.a, M.cpu.y, M.cpu.x = f & 0xFF, f >> 8, 0x5A
+        M.call(L['fscale'], ())
+        if (M.cpu.a | M.cpu.y << 8) != xdata.pal_scale(f) or M.cpu.x != 0x5A:
+            bad.append(f)
+    n0 = not bad
+    print('  N0 fscale == pal_scale (%d values) : %s%s' % (len(range(0, 0x10000, 13)) + 5, 'PASS' if n0 else 'FAIL', '' if n0 else ' %s' % bad[:5]))
+    ok &= n0
+    # N1
+    for name, plan in (('chain', [(v, None) for v in ORDER]),
+                       ('SPACE mid-song', [(0x91, 1500), (4, 1500), (6, 1500), (8, 1500), (0x91, 300)])):
+        Mn, marks = session(NEW, plan, songs_dir=NEW_SONGS, skip=SOLO, vid=1)
+        Mo, marks_o = session(OLD, plan)
+        assert marks == marks_o
+        split = {}
+        for t, a, v in Mn.log:
+            k = chip_of(a)
+            if k:
+                split.setdefault((k[0], k[1]), []).append((t, k[2], v))
+        want = ss_pal([(t, a - 0xD400, v) for t, a, v in Mo.log], marks, True)
+        a1 = split.get((0, 'L'), []) == want and split.get((0, 'R'), []) == want
+        ref = ref_log(marks, Mo.log, pal=True)
+        cc = True
+        for c in (1, 2, 3):
+            Lc = split.get((c, 'L'), []); Rc = split.get((c, 'R'), [])
+            cc &= Lc == Rc and Lc == [(t, r, v) for t, ch, r, v in ref if ch == c]
+        print('  N1 PAL %s: SID1 L/R == scaled unpatched player %s (%d writes), chips 1-3 == XRef(pal) %s'
+              % (name, 'PASS' if a1 else 'FAIL', len(want), 'PASS' if cc else 'FAIL'))
+        if not a1:
+            got = split.get((0, 'L'), [])
+            for i, (x, y) in enumerate(zip(got, want)):
+                if x != y:
+                    print('    first diff #%d prg %s want %s' % (i, x, y)); break
+            else:
+                print('    lengths %d / %d' % (len(got), len(want)))
+        ok &= a1 and cc
+    # N2
+    plan = [(v, None) for v in ORDER]
+    Mn, marks = session(NEW, plan, songs_dir=NEW_SONGS, sid8=False, vid=1)
+    Mo, _ = session(OLD, plan)
+    got = [(t, a - 0xD400, v) for t, a, v in Mn.log if chip_of(a) and chip_of(a)[:2] == (0, 'L')]
+    n2 = got == ss_pal([(t, a - 0xD400, v) for t, a, v in Mo.log], marks, False) and Mn.m[L['retune']] == 0x80
+    print('  N2 PAL, no 8 SIDs: SID1 == scaled unpatched player : %s' % ('PASS' if n2 else 'FAIL'))
+    ok &= n2
+    # N3
+    M = Machine(NEW, NEW_SONGS, vid=1)
+    n3 = M.m[L['retune']] == 0x80
+    for i, clip in enumerate(xjingle.CLIPS):
+        want, nt = xjingle.play_model(xjingle.encode(xjingle.clip_log(clip)), sl, sr, pal=True)
+        M.cpu.a = i
+        M.call(L['jplay'], ())
+        M.log = []
+        t = 0
+        while M.m[L['jact']]:
+            M.tick = t
+            M.call(L['jtick'], ())
+            t += 1
+            assert t < 5000
+        hh = M.log == want and t == nt + 1
+        print('  N3 PAL jingle clip %2d: %4d writes == model(pal) : %s' % (clip, len(M.log), 'PASS' if hh else 'FAIL'))
+        n3 &= hh
+    ok &= n3
+    # N4 + N5
+    # 2026-12-06 screens: startup lines are printed at positions (PLOT = '\r' in the log). was:
+    # ((0, 'NTSC', 'CHECKING VIDEO STANDARD... NTSC\r', 0), (1, 'PAL', 'CHECKING VIDEO STANDARD... PAL\rMUSIC RETUNED TO NTSC PITCH (KEY T)\r', 0x80),
+    #  (2, 'PAL-N', 'CHECKING VIDEO STANDARD... PAL-N (DREAN)\r', 0))
+    lead = 'VIDEO STANDARD ' + '.' * 21 + '\r'
+    for vid, name, line, rt in ((0, 'NTSC', lead + ' NTSC\r', 0),
+                                (1, 'PAL', lead + 'MUSIC RETUNED TO NTSC PITCH\r PAL\r', 0x80),
+                                (2, 'PAL-N', lead + ' PAL-N (DREAN)\r', 0)):
+        M = Machine(NEW, NEW_SONGS, vid=vid)
+        txt = bytes(M.chrout).decode('ascii', 'replace')
+        n4 = M.m[L['vidstd']] == vid and M.m[L['retune']] == rt and line in txt
+        M.cmd(0x0A)
+        M.cmd(0x91)
+        for _ in range(400):
+            M.irq()
+        r = []
+        for k in range(2):
+            M.cpu.a = 0x54
+            M.call(L['xkeys'], ())
+            r.append((M.cpu.c, M.m[L['retune']], M.m[L['rtpend']]))
+            M.log = []
+            M.irq()
+            pairs = True
+            if vid == 1:
+                sc = M.m[L['retune']] & 0x80
+                for o in (0, 7, 14):
+                    f = M.m[L['sslo'] + o] | M.m[L['sshi'] + o] << 8
+                    f = xdata.pal_scale(f) if sc else f
+                    pairs &= (0xD400 + o, f & 0xFF) in [(a, v) for t, a, v in M.log] and (0xD401 + o, f >> 8) in [(a, v) for t, a, v in M.log]
+            r.append(pairs and M.m[L['rtpend']] == 0)
+        if vid == 1:
+            n5 = r[0] == (1, 0, 1) and r[1] and r[2] == (1, 0x80, 1) and r[3]
+        else:
+            n5 = r[0] == (1, rt, 0) and r[2] == (1, rt, 0)
+        print('  N4 %-5s: vidstd %d, retune $%02X, screen line : %s   N5 T key %s : %s'
+              % (name, M.m[L['vidstd']], rt, 'PASS' if n4 else 'FAIL', r, 'PASS' if n5 else 'FAIL'))
+        ok &= n4 and n5
+    return ok
+
+
+def check_screens():
+    """2026-12-06 O: every text screen as scrnew draws it (screen RAM + colour RAM, all 1000 cells) ==
+    xscreens.model; the startup screen after a full 8-SID + REU start has the expected lines."""
+    import xscreens
+    ok = True
+    L = info['labels']
+    print('== screens (2026-12-06)')
+    M = Machine(NEW, NEW_SONGS)
+    for name, recs in xscreens.SCREENS.items():
+        if name == 'st_frame':
+            continue
+        M.cpu.a, M.cpu.x = L[name] & 0xFF, L[name] >> 8
+        M.call(L['scrnew'], ())
+        codes, cols = xscreens.model(recs)
+        got_c = list(M.m[0x0400:0x07E8])
+        got_k = [x & 15 for x in M.m[0xD800:0xDBE8]]
+        o = got_c == codes and got_k == cols and M.m[0xD020] == 6 and M.m[0xD021] == 14
+        bad = next((i for i in range(1000) if got_c[i] != codes[i] or got_k[i] != cols[i]), None)
+        print('  O %-8s == model : %s%s' % (name, 'PASS' if o else 'FAIL', '' if bad is None else ' (first diff row %d col %d)' % divmod(bad, 40)))
+        ok &= o
+    # startup with 8 SIDs + REU: the log of what was printed, line by line
+    M = Machine(NEW, NEW_SONGS, vid=1)
+    txt = bytes(M.chrout).decode('ascii', 'replace').split('\r')
+    n = M.m[L['nsongs']]
+    want = ['VIDEO STANDARD ' + '.' * 21, 'MUSIC RETUNED TO NTSC PITCH', ' PAL', '8 SIDS ' + '.' * 29, ' FOUND',
+            'REU ' + '.' * 32, ' 512K', 'SONGS']
+    for i in range(n):
+        want += ['%02d' % (i + 1), '%02d' % (i + 1)]       # yellow while loading, white when loaded
+    want += ['%02d' % (n + 1), '  ', 'SONGS LOADED ' + '.' * 23, ' %d' % n]   # the missing next file: shown, then blanked
+    o2 = [t for t in txt if t] == want
+    print('  O startup lines (%d songs) : %s' % (n, 'PASS' if o2 else 'FAIL'))
+    if not o2:
+        print('    got  %r' % [t for t in txt if t][:20])
+        print('    want %r' % want[:20])
+    ok &= o2
+    return ok
+
+
 if __name__ == '__main__':
     r1 = check('chain: stop, songs 1..9 in Swinth order', [(v, None) for v in ORDER])
     r2 = check('SPACE mid-song in 1, 4, 6, 7, 8, 9', [(0x91, 1500), (2, 200), (4, 1500), (5, 300), (6, 1500), (7, 3000), (8, 1500), (9, 2000), (0x91, 300)])
     r3 = check_solo()
     r4 = check_v5()
+    r4 &= check_pal()       # 2026-12-06
+    r4 &= check_screens()   # 2026-12-06
     # 2026-11-12 GitHub: was: print('ALL PASS' if (r1 and r2 and r3 and r4) else 'FAILURES')
     skip = ' (skipped: %s, reference builds not present)' % ', '.join(sorted(set(SKIPPED))) if SKIPPED else ''
     print(('ALL PASS' if (r1 and r2 and r3 and r4) else 'FAILURES') + skip)

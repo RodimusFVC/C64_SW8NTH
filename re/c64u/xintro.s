@@ -17,45 +17,151 @@ SP      = $FB                   ; zp pointer: SID base (detect / clear); free be
 STR     = $FD                   ; zp pointer: string
 TICKEND = $C8
 
-xinit:  lda     #0
-        sta     $D020
-        sta     $D021
-        ldx     #<s_head
-        ldy     #>s_head
-        jsr     prs
-        ldx     #<s_sid
-        ldy     #>s_sid
-        jsr     prs
+; 2026-12-06 screens: xinit draws the STARTUP screen (xscreen.s) and prints at fixed positions. was:
+; was: xinit:  lda     #0
+; was:         sta     $D020
+; was:         sta     $D021
+; was:         ldx     #<s_head
+; was:         ldy     #>s_head
+; was:         jsr     prs
+; was:         ; 2026-12-06 PAL/NTSC: video standard first (every path, plain Swinth included). PAL: music
+; was:         ; retuned to NTSC pitch (retune bit 7; T toggles it while playing). NTSC / PAL-N: as written.
+; was:         ldx     #<s_vid
+; was:         ldy     #>s_vid
+; was:         jsr     prs
+; was:         jsr     paldetect
+; was:         sta     vidstd
+; was:         cmp     #1
+; was:         bne     @nopal
+; was:         lda     #$80
+; was:         sta     retune
+; was: @nopal: ldx     vidstd
+; was:         lda     s_vidL,x
+; was:         ldy     s_vidH,x
+; was:         tax
+; was:         jsr     prs
+; was:         ldx     #<s_sid
+; was:         ldy     #>s_sid
+; was:         jsr     prs
+; was:         jsr     sid8detect
+; was:         bcc     @sid8
+; was:         ldx     #<s_nosid
+; was:         ldy     #>s_nosid
+; was:         jsr     prs
+; was:         lda     #150            ; 2.5 s to read it
+; was:         jsr     delay
+; was:         jmp     @fin
+; was: @sid8:  lda     #1              ; 2026-11-11: xcmd silences all 8 SIDs on every command
+; was:         sta     have8
+; was:         ldx     #<s_found
+; was:         ldy     #>s_found
+; was:         jsr     prs
+; was:         jsr     jinstall
+; was:         lda     #0              ; clip 23
+; was:         jsr     jplay
+; was:         jsr     jwait
+; was:         ldx     #<s_reu
+; was:         ldy     #>s_reu
+; was:         jsr     prs
+; was:         jsr     reudetect
+; was:         bcc     @reu
+; was:         ldx     #<s_noreu
+; was:         ldy     #>s_noreu
+; was:         jsr     prs
+; was:         lda     #150
+; was:         jsr     delay
+; was:         jmp     @fin8
+; was: @reu:   jsr     reusize
+; was:         jsr     prsize
+; was:         lda     #1              ; clip 5
+; was:         jsr     jplay
+; was:         jsr     jwait
+; was:         jsr     loadall
+; was:         jsr     jwait           ; last clip 16 out
+; was:         lda     #60
+; was:         jsr     delay
+; was: @fin8:  jsr     juninstall
+; was:         jsr     sidclr
+; was: @fin:   lda     nsongs          ; songs 1-9 always exist (Synth Sample's); files may add 10+
+; was:         cmp     #9
+; was:         bcs     @sl
+; was:         lda     #9
+; was: @sl:    sta     seqlen
+; was:         jmp     $1301
+xinit:  lda     #<st_start      ; 2026-12-06: frame, STARTUP banner, "PLEASE WAIT ..."
+        ldx     #>st_start
+        jsr     scrnew
+        ; 2026-12-06 PAL/NTSC: video standard first (every path, plain Swinth included). PAL: music
+        ; retuned to NTSC pitch (retune bit 7; T toggles it while playing). NTSC / PAL-N: as written.
+        ldx     #4
+        lda     #<l_vid
+        ldy     #>l_vid
+        jsr     plead
+        jsr     paldetect
+        sta     vidstd
+        cmp     #1
+        bne     @nopal
+        lda     #$80
+        sta     retune
+        ldx     #5
+        lda     #<s_retn
+        ldy     #>s_retn
+        jsr     pyel
+@nopal: ldx     vidstd
+        lda     s_vidL,x
+        ldy     s_vidH,x
+        ldx     #4
+        jsr     pval
+        ldx     #6
+        lda     #<l_sid
+        ldy     #>l_sid
+        jsr     plead
         jsr     sid8detect
         bcc     @sid8
-        ldx     #<s_nosid
-        ldy     #>s_nosid
-        jsr     prs
+        ldx     #6
+        lda     #<s_notf
+        ldy     #>s_notf
+        jsr     pval
+        ldx     #8
+        lda     #<s_orig
+        ldy     #>s_orig
+        jsr     pyel
         lda     #150            ; 2.5 s to read it
         jsr     delay
         jmp     @fin
 @sid8:  lda     #1              ; 2026-11-11: xcmd silences all 8 SIDs on every command
         sta     have8
-        ldx     #<s_found
-        ldy     #>s_found
-        jsr     prs
+        ldx     #6
+        lda     #<s_fnd
+        ldy     #>s_fnd
+        jsr     pval
         jsr     jinstall
         lda     #0              ; clip 23
         jsr     jplay
         jsr     jwait
-        ldx     #<s_reu
-        ldy     #>s_reu
-        jsr     prs
+        ldx     #7
+        lda     #<l_reu
+        ldy     #>l_reu
+        jsr     plead
         jsr     reudetect
         bcc     @reu
-        ldx     #<s_noreu
-        ldy     #>s_noreu
-        jsr     prs
+        ldx     #7
+        lda     #<s_none
+        ldy     #>s_none
+        jsr     pval
+        ldx     #9
+        lda     #<s_orig
+        ldy     #>s_orig
+        jsr     pyel
         lda     #150
         jsr     delay
         jmp     @fin8
 @reu:   jsr     reusize
-        jsr     prsize
+        jsr     prsize          ; -> nbuf
+        ldx     #7
+        lda     #<nbuf
+        ldy     #>nbuf
+        jsr     pval
         lda     #1              ; clip 5
         jsr     jplay
         jsr     jwait
@@ -71,6 +177,48 @@ xinit:  lda     #0
         lda     #9
 @sl:    sta     seqlen
         jmp     $1301
+
+; ---------------------------------------------------------------- PAL / NTSC (2026-12-06)
+; A = 0 NTSC, 1 PAL, 2 PAL-N (Drean). One frame timed in CPU cycles with CIA 2 timer A, from the
+; start of raster line $040 to the start of the next line $040 (IRQs off):
+;   NTSC 263 x 65 = 17095 (old NTSC 262 x 64 = 16768)   PAL 312 x 63 = 19656   PAL-N 312 x 65 = 20280
+; Elapsed high byte: < $48 NTSC, < $4E PAL, else PAL-N. PAL-N runs at the NTSC clock (no retune).
+; CIA 2 timer A is otherwise unused here (RS-232 only); left stopped, one-shot ($08) as IOINIT sets it.
+paldetect:
+        sei
+        lda     #$08
+        sta     $DD0E           ; stopped
+        lda     #$FF
+        sta     $DD04
+        sta     $DD05
+        jsr     rline
+        lda     #$19            ; force load, start, one-shot
+        sta     $DD0E
+@lv:    lda     $D012           ; off line $040 first
+        cmp     #$40
+        beq     @lv
+        jsr     rline
+        lda     #$08            ; stop
+        sta     $DD0E
+        lda     $DD05
+        eor     #$FF            ; elapsed high byte ($FFFF - count)
+        ldx     #0
+        cmp     #$48
+        bcc     @x
+        inx
+        cmp     #$4E
+        bcc     @x
+        inx
+@x:     cli
+        txa
+        rts
+; wait for the start of raster line $040 (bit 8 clear: PAL also has a line $140)
+rline:  lda     $D012
+        cmp     #$40
+        bne     rline
+        bit     $D011
+        bmi     rline
+        rts
 
 ; ---------------------------------------------------------------- 8 SIDs?
 ; carry clear = 8 SIDs, every one distinct. Voice 3 of every base: sawtooth, frequency $FFFF, TEST
@@ -219,7 +367,10 @@ reu1:   pha
         rts
 
 ; "512K" / "16M" + CR
-prsize: lda     nbanks
+; 2026-12-06: into nbuf (pval prints it right-aligned), no CR. was: printed with CHROUT + CR
+prsize: lda     #0
+        sta     nlen
+        lda     nbanks
         beq     @m16
         cmp     #16
         bcs     @mb
@@ -245,9 +396,10 @@ prsize: lda     nbanks
         sta     numH
         jsr     pdec
         lda     #$4D            ; M
-@u:     jsr     CHROUT
-        lda     #$0D
-        jmp     CHROUT
+; was: @u:     jsr     CHROUT
+; was:         lda     #$0D
+; was:         jmp     CHROUT
+@u:     jmp     pput
 
 ; ---------------------------------------------------------------- song files
 loadall:
@@ -259,15 +411,20 @@ loadall:
         sta     reuhi
         sta     reubank
         sta     nsongs
-@song:  ldx     #<s_load
-        ldy     #>s_load
-        jsr     prs
-        ldx     #0
-@fn:    lda     fname,x
+        sta     rfull           ; 2026-12-06
+        ldx     #9              ; 2026-12-06: "SONGS" heading, then a grid of song numbers
+        lda     #<s_songs
+        ldy     #>s_songs
+        jsr     pyel
+; 2026-12-06 was: @song:  ldx #<s_load / ldy #>s_load / jsr prs / then fname printed (7 x CHROUT)
+@song:  lda     nsongs          ; this song's number in its grid cell, yellow while it loads
+        jsr     gridat
+        lda     #7
+        sta     COLOR
+        lda     fname+5
         jsr     CHROUT
-        inx
-        cpx     #7
-        bne     @fn
+        lda     fname+6
+        jsr     CHROUT
         lda     #7
         ldx     #<fname
         ldy     #>fname
@@ -350,9 +507,17 @@ loadall:
         lda     newbank
         sta     reubank
         inc     nsongs
-        ldx     #<s_ok
-        ldy     #>s_ok
-        jsr     prs
+; 2026-12-06 was: ldx #<s_ok / ldy #>s_ok / jsr prs
+        ldx     nsongs          ; loaded: the number turns white
+        dex
+        txa
+        jsr     gridat
+        lda     #1
+        sta     COLOR
+        lda     fname+5
+        jsr     CHROUT
+        lda     fname+6
+        jsr     CHROUT
         lda     #2              ; clip 16
         jsr     jplay
         ; was: (no wait) - user 2026-11-11 (hardware): the clip after each load was "often WRONG" and
@@ -370,23 +535,98 @@ loadall:
         cmp     #99
         jcc     @song
         bcs     @sum
-@full:  ldx     #<s_full
-        ldy     #>s_full
-        jsr     prs
+; 2026-12-06 was:
+; @full:  ldx     #<s_full
+;         ldy     #>s_full
+;         jsr     prs
+;         jmp     @sum
+; @nf:    ldx     #15             ; erase "LOADING SONG-nn"
+; @del:   lda     #$14
+;         jsr     CHROUT
+;         dex
+;         bne     @del
+; @sum:   lda     nsongs
+;         sta     numL
+;         lda     #0
+;         sta     numH
+;         jsr     pdec
+;         ldx     #<s_done
+;         ldy     #>s_done
+;         jmp     prs
+@full:  jsr     gerase          ; the song that did not fit: number off, "REU FULL" below the total
+        lda     #1
+        sta     rfull
         jmp     @sum
-@nf:    ldx     #15             ; erase "LOADING SONG-nn"
-@del:   lda     #$14
-        jsr     CHROUT
-        dex
-        bne     @del
-@sum:   lda     nsongs
-        sta     numL
+@nf:    jsr     gerase          ; no such file: number off
+        jsr     drvclr          ; 2026-12-06: and the drive's error LED off
+@sum:   lda     nsongs          ; total on the row after the grid + one blank: 11 + (n + 9) / 10
+        clc
+        adc     #9
+        ldx     #11
+@q:     cmp     #10
+        bcc     @r
+        sbc     #10             ; carry set
+        inx
+        bne     @q
+@r:     stx     srow
+        lda     #<l_done
+        ldy     #>l_done
+        jsr     plead
         lda     #0
+        sta     nlen
         sta     numH
+        lda     nsongs
+        sta     numL
         jsr     pdec
-        ldx     #<s_done
-        ldy     #>s_done
-        jmp     prs
+        ldx     srow
+        lda     #<nbuf
+        ldy     #>nbuf
+        jsr     pval
+        lda     rfull
+        beq     @x
+        ldx     srow
+        inx
+        lda     #<s_full
+        ldy     #>s_full
+        jmp     pyel
+@x:     rts
+
+; 2026-12-06 user: "when we do the final file read that fails, it leaves the drive in an error state -
+; we should reset the drive so it doesn't keep flashing". Reading the drive's error channel (15) clears
+; the error (and the blinking LED): OPEN 15,dev,15 / read the status line up to CR / CLOSE 15.
+drvclr: lda     #0
+        jsr     SETNAM          ; no name (no command)
+        lda     $BA             ; device, as loadall
+        cmp     #8
+        bcs     @dv
+        lda     #8
+@dv:    tax
+        lda     #15
+        ldy     #15
+        jsr     SETLFS
+        jsr     OPEN
+        bcs     @cl
+        ldx     #15
+        jsr     CHKIN
+        bcs     @cc
+        ldy     #60             ; at most 60 characters (a status line is ~30)
+@rd:    jsr     CHRIN
+        cmp     #$0D
+        beq     @cc
+        lda     $90             ; ST: EOF / timeout ends it too
+        bne     @cc
+        dey
+        bne     @rd
+@cc:    jsr     CLRCHN
+@cl:    lda     #15
+        jmp     CLOSE
+
+; 2026-12-06: blank the grid cell of song nsongs (the one being loaded)
+gerase: lda     nsongs
+        jsr     gridat
+        lda     #$20
+        jsr     CHROUT
+        jmp     CHROUT
 
 ; ---------------------------------------------------------------- text
 prs:    stx     STR             ; print zero-terminated string at X/Y
@@ -425,7 +665,7 @@ pdec:   lda     #0
         bne     @n              ; leading zero: skip (the last digit always prints)
 @pr:    tya
         ora     #$30
-        jsr     CHROUT
+        jsr     pput            ; 2026-12-06: into nbuf (was: jsr CHROUT)
         inc     pdz
 @n:     inx
         cpx     #5
@@ -434,6 +674,17 @@ pdec:   lda     #0
 p10L:   .byte   <10000, <1000, <100, <10, <1
 p10H:   .byte   >10000, >1000, >100, >10, >1
 
+; 2026-12-06: A -> nbuf[nlen++], zero-terminated. X, Y preserved.
+pput:   sty     pyt
+        ldy     nlen
+        sta     nbuf,y
+        iny
+        sty     nlen
+        lda     #0
+        sta     nbuf,y
+        ldy     pyt
+        rts
+
 delay:  clc                     ; wait A jiffies (1/60 s)
         adc     JIFFY
 @w:     cmp     JIFFY
@@ -441,17 +692,37 @@ delay:  clc                     ; wait A jiffies (1/60 s)
         rts
 
 ; 2026-11-11 rename (user: "Sw8nth"). was: s_head: .byte   $93, $8E, $9A, "SWINTH - 8 SID EDITION", $0D, $0D, 0
-s_head: .byte   $93, $8E, $9A, "SW8NTH - SWINTH FOR 8 SIDS", $0D, $0D, 0
-s_sid:  .byte   "CHECKING FOR 8 SIDS... ", 0
-s_found: .byte  "FOUND", $0D, 0
-s_nosid: .byte  "NOT FOUND", $0D, $0D, "PLAYING ORIGINAL SWINTH", $0D, 0
-s_reu:  .byte   "CHECKING FOR REU... ", 0
-s_noreu: .byte  "NONE", $0D, $0D, "PLAYING ORIGINAL SWINTH", $0D, 0
-s_load: .byte   "LOADING ", 0
-s_ok:   .byte   "  OK", $0D, 0
-s_full: .byte   "  REU FULL", $0D, 0
-s_done: .byte   " SONGS LOADED", $0D, 0
+; 2026-12-06 screens: the startup strings below were replaced (labels: xscreens.inc l_*, and the
+; values after this block). was:
+; s_head: .byte   $93, $8E, $9A, "SW8NTH - SWINTH FOR 8 SIDS", $0D, $0D, 0
+; s_sid:  .byte   "CHECKING FOR 8 SIDS... ", 0
+; s_found: .byte  "FOUND", $0D, 0
+; s_nosid: .byte  "NOT FOUND", $0D, $0D, "PLAYING ORIGINAL SWINTH", $0D, 0
+; s_reu:  .byte   "CHECKING FOR REU... ", 0
+; s_noreu: .byte  "NONE", $0D, $0D, "PLAYING ORIGINAL SWINTH", $0D, 0
+; s_load: .byte   "LOADING ", 0
+; s_ok:   .byte   "  OK", $0D, 0
+; s_full: .byte   "  REU FULL", $0D, 0
+; s_done: .byte   " SONGS LOADED", $0D, 0
 fname:  .byte   "SONG-01"
+; 2026-12-06 PAL/NTSC (first version, was):
+; s_vid:  .byte   "CHECKING VIDEO STANDARD... ", 0
+; s_ntsc: .byte   "NTSC", $0D, 0
+; s_pal:  .byte   "PAL", $0D, "MUSIC RETUNED TO NTSC PITCH (KEY T)", $0D, 0
+; s_paln: .byte   "PAL-N (DREAN)", $0D, 0
+; 2026-12-06 screens: values (pval, right-aligned) and yellow lines (pyel)
+s_ntsc: .byte   "NTSC", 0
+s_pal:  .byte   "PAL", 0
+s_paln: .byte   "PAL-N (DREAN)", 0
+s_vidL: .byte   <s_ntsc, <s_pal, <s_paln
+s_vidH: .byte   >s_ntsc, >s_pal, >s_paln
+s_retn: .byte   "MUSIC RETUNED TO NTSC PITCH", 0
+s_fnd:  .byte   "FOUND", 0
+s_notf: .byte   "NOT FOUND", 0
+s_none: .byte   "NONE", 0
+s_orig: .byte   "PLAYING ORIGINAL SWINTH", 0
+s_songs: .byte  "SONGS", 0
+s_full: .byte   "REU FULL", 0
 
 ; ---------------------------------------------------------------- jingle player (KERNAL IRQ)
 jinstall:
@@ -551,7 +822,14 @@ jget:   lda     $FFFF
 @x:     rts
 
 ; A = value -> Jumpman register X, widened (model: xjingle.widen, same write order)
-jwrite: sta     SL0,x
+; 2026-12-06 PAL/NTSC: retune on + frequency register -> jwpal (chip 0 gets the scaled pair, chips
+; 1-3 are widened from it). Otherwise unchanged; the widening reads jps (= jfs, copied below).
+; was: jwrite: sta     SL0,x
+jwrite: bit     retune
+        bpl     @nt
+        ldy     jkind,x
+        bpl     jwpal
+@nt:    sta     SL0,x
         sta     SR0,x
         cpx     #24
         jeq     @vol
@@ -567,48 +845,11 @@ jwrite: sta     SL0,x
 @freq:  sta     jfs,x
         tya
         tax                     ; X = voice offset 0/7/14; F = jfs,x / jfs+1,x
-        lda     jfs+1,x         ; chip 1: octave up (unless it would overflow)
-        bmi     @up0
-        lda     jfs,x
-        asl
-        sta     SL1,x
-        sta     SR1,x
+        lda     jfs,x           ; 2026-12-06: widening reads the pair as written to chip 0
+        sta     jps,x
         lda     jfs+1,x
-        rol
-        sta     SL1+1,x
-        sta     SR1+1,x
-        jmp     @dn
-@up0:   lda     jfs,x
-        sta     SL1,x
-        sta     SR1,x
-        lda     jfs+1,x
-        sta     SL1+1,x
-        sta     SR1+1,x
-@dn:    lda     jfs+1,x         ; chip 2: octave down
-        lsr
-        sta     jt
-        lda     jfs,x
-        ror
-        sta     SL2,x
-        sta     SR2,x
-        lda     jt
-        sta     SL2+1,x
-        sta     SR2+1,x
-        clc                     ; chip 3: left F + F/256, right F - F/256
-        lda     jfs,x
-        adc     jfs+1,x
-        sta     SL3,x
-        lda     jfs+1,x
-        adc     #0
-        sta     SL3+1,x
-        sec
-        lda     jfs,x
-        sbc     jfs+1,x
-        sta     SR3,x
-        lda     jfs+1,x
-        sbc     #0
-        sta     SR3+1,x
-        rts
+        sta     jps+1,x
+        jmp     jwide
 @vol:   pha
         and     #$F0
         sta     jt
@@ -628,6 +869,86 @@ jwrite: sta     SL0,x
         sta     SL3+24
         sta     SR3+24
         rts
+
+; 2026-12-06 PAL: frequency register X = A, voice offset Y. Chip 0 (left, right) gets the shadow pair
+; scaled to NTSC pitch, lo then hi; chips 1-3 are widened from the scaled pair.
+jwpal:  sta     jfs,x
+        tya
+        tax
+        lda     jfs,x
+        ldy     jfs+1,x
+        jsr     fscale
+        sta     jps,x
+        sta     SL0,x
+        sta     SR0,x
+        tya
+        sta     jps+1,x
+        sta     SL0+1,x
+        sta     SR0+1,x
+; 2026-12-06: widening of the pair jps,x / jps+1,x (X = voice offset). Same code as before, which
+; read jfs (all 'jfs' below were 'jfs').
+jwide:  lda     jps+1,x         ; chip 1: octave up (unless it would overflow)
+        bmi     @up0
+        lda     jps,x
+        asl
+        sta     SL1,x
+        sta     SR1,x
+        lda     jps+1,x
+        rol
+        sta     SL1+1,x
+        sta     SR1+1,x
+        jmp     @dn
+@up0:   lda     jps,x
+        sta     SL1,x
+        sta     SR1,x
+        lda     jps+1,x
+        sta     SL1+1,x
+        sta     SR1+1,x
+@dn:    lda     jps+1,x         ; chip 2: octave down
+        lsr
+        sta     jt
+        lda     jps,x
+        ror
+        sta     SL2,x
+        sta     SR2,x
+        lda     jt
+        sta     SL2+1,x
+        sta     SR2+1,x
+        clc                     ; chip 3: left F + F/256, right F - F/256
+        lda     jps,x
+        adc     jps+1,x
+        sta     SL3,x
+        lda     jps+1,x
+        adc     #0
+        sta     SL3+1,x
+        sec
+        lda     jps,x
+        sbc     jps+1,x
+        sta     SR3,x
+        lda     jps+1,x
+        sbc     #0
+        sta     SR3+1,x
+        rts
+; 2026-12-06: @vol moved up (before jwpal, so jwrite's local labels stay in reach). was here:
+; @vol:   pha
+;         and     #$F0
+;         sta     jt
+;         pla
+;         and     #$0F
+;         tay
+;         lda     jv1,y
+;         ora     jt
+;         sta     SL1+24
+;         sta     SR1+24
+;         lda     jv2,y
+;         ora     jt
+;         sta     SL2+24
+;         sta     SR2+24
+;         lda     jv3,y
+;         ora     jt
+;         sta     SL3+24
+;         sta     SR3+24
+;         rts
 
 ; register -> voice offset for frequency registers, $FF for the rest
 jkind:  .byte   0, 0, $FF, $FF, $FF, $FF, $FF, 7, 7, $FF, $FF, $FF, $FF, $FF, 14, 14

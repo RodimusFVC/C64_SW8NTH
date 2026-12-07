@@ -6,6 +6,11 @@
 > `Original Songs/`, `swinth.prg` -> `sources/`; `swinth_8sid_test.prg` deleted (= `re/c64u/ref/v2_pre_reu.prg`);
 > backup copies (`*_pre_*`) packed into `re/archive/backups_2026-11-11.tar.gz`; preview renders deleted (regenerate with arrange.py).
 
+- **v6 screens (2026-12-06):** startup / keys (title) / credits screens in the C64 Ultimate menu style (`xscreens.py` data +
+  model, `xscreen.s`); C = credits (title and play); drive error channel read after the last LOAD (LED stops blinking).
+- **v6 PAL/NTSC (2026-12-06):** video standard detected at startup (`paldetect`: NTSC / PAL / PAL-N), first line of the
+  detection screen. PAL: every SID frequency x (1 + 39/1024) = NTSC pitch (Synth Sample, extra voices, jingles); **T** toggles it
+  (PAL only). NTSC / PAL-N unchanged. verify check N. Details: `../DECISIONS.md` 2026-12-06.
 - **Renamed Sw8nth (2026-11-11):** disk `../../sw8nth.d64`, launcher `../../run_sw8nth_vice.sh`; release copy in `../../Final Version/`.
 - **REU size (2026-11-11):** 1 MB recommended. The loader takes at most 99 songs and a song file is at most $1FF0 bytes, so 99 × 8 KB = 792 KB always fits. The 13 songs on the disk now total ~40 KB, so 128 KB is enough for them. VICE: `../../run_8sid_reu_vice.sh` (NTSC, 8 SIDs at The Tuneful Eight's addresses, 1 MB REU, true drive; extra VICE options pass through).
 

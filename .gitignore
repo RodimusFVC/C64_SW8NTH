@@ -36,6 +36,7 @@
 /re/c64u/xplayer.lst
 /re/c64u/xplayer.map
 /re/c64u/xplayer.o
+/re/c64u/xscreens.inc
 
 # --- Arrangement sources and data measured from the recordings (scores, basic-pitch output, alignments)
 /re/transcribe/scores/
@@ -52,5 +53,8 @@ bp_tuned/
 /re/venv/
 /re/tools/
 /re/brief_*.md
+# 2026-12-06: screen mockups and VICE screenshots (design approval / local checks; kept locally, not published)
+/re/mockups/
+/re/screens/
 __pycache__/
 *.pyc

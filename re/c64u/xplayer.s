@@ -31,7 +31,10 @@ xtickexit:
         inc     frames          ; v4 Swish: frame counter
         jsr     xtick
         jsr     xlev            ; v4 Swish: meter levels
-        jmp     TICKRET
+        lda     rtpend          ; 2026-12-06: T pressed -> retune what is sounding now
+        beq     @r
+        jsr     retouch
+@r:     jmp     TICKRET
 
 ; ---------------------------------------------------------------- v3 startup loader
 ; Patched in at $0E06 (was JSR $1301, the one-shot relocator). Runs once, before the relocator,
@@ -44,6 +47,11 @@ SETLFS  = $FFBA
 SETNAM  = $FFBD
 LOAD    = $FFD5
 CHROUT  = $FFD2
+OPEN    = $FFC0                 ; 2026-12-06: drive error channel (xintro.s drvclr)
+CLOSE   = $FFC3
+CHKIN   = $FFC6
+CLRCHN  = $FFCC
+CHRIN   = $FFCF
 
 ; v5: xinit is now in xintro.s (8-SID check, Jumpman jingles, REU size, SONG-01..SONG-99). v3 loader:
 ; v3 (was): xinit:  jsr     reudetect
@@ -171,12 +179,144 @@ reudetect:
         .include "xintro.s"     ; v5 startup: 8-SID check, jingles, REU size, SONG-01.. loader (xinit)
 
 ; ---------------------------------------------------------------- SID1 mirror (abs,X)
-m00:    sta     $D400,x
+; 2026-12-06 PAL/NTSC: a frequency write (reg 0 / 1; X = voice offset 0/7/14) always updates the
+; shadow pair sslo/sshi. retune off (NTSC, PAL-N, or T): the original two writes, unchanged (verify
+; A/B). retune on (PAL machine): both registers from the shadow pair, scaled to NTSC pitch (fscale).
+; A, X, Y and flags preserved, as the STA these replace.
+; was: m00:    sta     $D400,x
+; was:         sta     R0+$00,x
+; was:         rts
+; was: m01:    sta     $D401,x
+; was:         sta     R0+$01,x
+; was:         rts
+m00:    php
+        sta     sslo,x
+        bit     retune
+        bmi     mfr
+        plp
+        sta     $D400,x
         sta     R0+$00,x
         rts
-m01:    sta     $D401,x
+m01:    php
+        sta     sshi,x
+        bit     retune
+        bmi     mfr
+        plp
+        sta     $D401,x
         sta     R0+$01,x
         rts
+mfr:    pha
+        tya
+        pha
+        jsr     mpair
+        pla
+        tay
+        pla
+        plp
+        rts
+; mpair: voice X's shadow pair -> its frequency registers (lo then hi, left and right twin),
+; scaled when retune is on. X preserved.
+mpair:  lda     sslo,x
+        ldy     sshi,x
+        bit     retune
+        bpl     @w
+        jsr     fscale
+@w:     sta     $D400,x
+        sta     R0+$00,x
+        tya
+        sta     $D401,x
+        sta     R0+$01,x
+        rts
+
+; fscale: A/Y = frequency lo/hi -> A/Y = f + (39 f + 512) >> 10, at most $FFFF. X preserved.
+; 1 + 39/1024 = 1.038086 vs NTSC/PAL clock 1022727/985249 = 1.038040 (+0.08 cent).
+; Model: xdata.pal_scale.
+fscale: sta     fr0
+        sty     fr1
+        sta     fa0             ; acc = f
+        sty     fa1
+        sta     fs0             ; fs = f, doubled as we go
+        sty     fs1
+        lda     #0
+        sta     fa2
+        sta     fs2
+        jsr     fsdbl           ; 2f
+        jsr     fsadd           ; acc = 3f
+        jsr     fsdbl           ; 4f
+        jsr     fsadd           ; acc = 7f
+        jsr     fsdbl           ; 8f
+        jsr     fsdbl           ; 16f
+        jsr     fsdbl           ; 32f
+        jsr     fsadd           ; acc = 39f
+        lda     fa1             ; + 512
+        clc
+        adc     #2
+        sta     fa1
+        bcc     @r
+        inc     fa2
+@r:     lsr     fa2             ; delta = acc >> 10 = (fa2:fa1) >> 2
+        ror     fa1
+        lsr     fa2
+        ror     fa1
+        lda     fr0
+        clc
+        adc     fa1
+        sta     fa0
+        lda     fr1
+        adc     fa2
+        tay
+        bcs     @max
+        lda     fa0
+        rts
+@max:   lda     #$FF
+        tay
+        rts
+fsdbl:  asl     fs0
+        rol     fs1
+        rol     fs2
+        rts
+fsadd:  clc
+        lda     fa0
+        adc     fs0
+        sta     fa0
+        lda     fa1
+        adc     fs1
+        sta     fa1
+        lda     fa2
+        adc     fs2
+        sta     fa2
+        rts
+
+; retouch: T pressed (rtpend set by xkeys, run from the tick): rewrite every sounding frequency in
+; the new tuning now, instead of at the next note. Synth Sample's 3 voices from the shadow pairs,
+; extra voices from F (a vibrato voice gets its next vibrato step on the following tick anyway).
+retouch:
+        lda     #0
+        sta     rtpend
+        ldx     #0
+        jsr     mpair
+        ldx     #7
+        jsr     mpair
+        ldx     #14
+        jsr     mpair
+        ldx     #0
+@v:     cpx     nvoices
+        bcs     @x
+        lda     act,x
+        beq     @n
+        lda     FL,x
+        ora     FH,x
+        beq     @n
+        jsr     setbase
+        lda     FL,x
+        sta     tL
+        lda     FH,x
+        sta     tH
+        jsr     wfreq
+@n:     inx
+        bne     @v
+@x:     rts
+
 m02:    sta     $D402,x
         sta     R0+$02,x
         rts
@@ -218,6 +358,20 @@ wreg:   php
 @g:     jmp     wgate
 wL      = wreg+2
 wR      = wreg+5
+
+; 2026-12-06 PAL/NTSC: wfreq: tL/tH -> registers 0 then 1 of the current voice (wreg), scaled to
+; NTSC pitch when retune is on. retune off: the same two wreg calls as before. X preserved.
+wfreq:  lda     tL
+        ldy     tH
+        bit     retune
+        bpl     @w
+        jsr     fscale
+@w:     sty     fwh
+        ldy     #0
+        jsr     wreg
+        lda     fwh
+        ldy     #1
+        jmp     wreg
 
 ; setbase: point wreg at voice X
 setbase:
@@ -458,6 +612,11 @@ xsilence:
         bpl     @st
         dex
         bpl     @c
+        ldx     #14             ; 2026-12-06: SID1's frequency shadows follow the registers (0)
+@z:     sta     sslo,x
+        sta     sshi,x
+        dex
+        bpl     @z
         rts
 
 ; ---------------------------------------------------------------- tick
@@ -599,12 +758,18 @@ xtick:  lda     solo            ; v3.1 solo song: keep Swinth's main loop waitin
         sta     waitL,x
         jsr     fetch
         sta     waitH,x
+; 2026-12-06 PAL/NTSC: frequency through wfreq. was:
+; @note:  lda     FL,x
+;         ldy     #0
+;         jsr     wreg
+;         lda     FH,x
+;         ldy     #1
+;         jsr     wreg
 @note:  lda     FL,x
-        ldy     #0
-        jsr     wreg
+        sta     tL
         lda     FH,x
-        ldy     #1
-        jsr     wreg
+        sta     tH
+        jsr     wfreq
         lda     wave,x
         ora     #1
         ldy     #4
@@ -691,12 +856,14 @@ xtick:  lda     solo            ; v3.1 solo song: keep Swinth's main loop waitin
         sta     tL
         lda     FH,x
         sta     tH
-@vwr:   lda     tL
-        ldy     #0
-        jsr     wreg
-        lda     tH
-        ldy     #1
-        jsr     wreg
+; 2026-12-06 PAL/NTSC: frequency through wfreq. was:
+; @vwr:   lda     tL
+;         ldy     #0
+;         jsr     wreg
+;         lda     tH
+;         ldy     #1
+;         jsr     wreg
+@vwr:   jsr     wfreq
         inc     ph,x
         lda     ph,x
         cmp     #12
@@ -736,6 +903,7 @@ vbase3: .byte   0,3,6
         .include "xtabs.inc"
 
         .include "xswish.s"     ; v4 Swish extras (R / G / M, title text)
+        .include "xscreen.s"    ; 2026-12-06: startup / keys / credits screens
 
 ; ---------------------------------------------------------------- state (zero at load)
 frames: .byte   0               ; v4 Swish
@@ -767,6 +935,31 @@ dlenL:  .res    99
 dlenH:  .res    99
 nsongs: .byte   0               ; v5: song files loaded
 have8:  .byte   0               ; 2026-11-11: 1 = 8 SIDs found at startup (xcmd silences them on commands)
+vidstd: .byte   0               ; 2026-12-06: 0 NTSC, 1 PAL, 2 PAL-N (Drean), from paldetect
+retune: .byte   0               ; 2026-12-06: bit 7 = frequencies scaled to NTSC pitch (PAL; T toggles)
+rtpend: .byte   0               ; 2026-12-06: T pressed, the tick rewrites the sounding frequencies
+sslo:   .res    15              ; 2026-12-06: SID1 frequency shadow, index = voice offset 0/7/14
+sshi:   .res    15
+fr0:    .byte   0               ; 2026-12-06 fscale / wfreq temporaries
+fr1:    .byte   0
+fa0:    .byte   0
+fa1:    .byte   0
+fa2:    .byte   0
+fs0:    .byte   0
+fs1:    .byte   0
+fs2:    .byte   0
+fwh:    .byte   0
+jps:    .res    25              ; 2026-12-06: jingle frequency pairs as written (scaled on PAL)
+snp:    .res    2               ; 2026-12-06 screens: scrnew's screen stream
+dcol:   .byte   0               ; drawst colour
+crplay: .byte   0               ; credits called from the play screen (songs keep going)
+crpage: .byte   0
+pvl:    .byte   0               ; pval / gridat temporary
+srow:   .byte   0               ; loadall: row of the total
+rfull:  .byte   0               ; loadall: REU full
+nlen:   .byte   0               ; nbuf length (pdec / prsize)
+pyt:    .byte   0
+nbuf:   .res    8
 seqlen: .byte   0               ; v5: songs in the play order = max(9, nsongs)
 xsong:  .byte   0               ; v5: song number for the next command (xnext), 0 = from the command
 xidx:   .byte   0

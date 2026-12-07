@@ -10,6 +10,7 @@ Sw8nth brings it back for the **C64 Ultimate** with **8 SIDs and an REU**:
 - 🎵 **Four new songs:** Buckaroo Banzai, Memories of Green, Blade Runner and Labyrinth.
 - 🌈 **New display tricks:** colours that react to the music, gradients, and live meters for all 24 voices.
 - 📼 **An open song format.** Bring your own music (up to 99 songs).
+- 📺 **PAL and NTSC (v1.1):** detected at startup, music at the right pitch on both, with screens in the C64 Ultimate's style.
 
 No 8 SIDs or no REU? It quietly plays the original Swinth instead, with four damaged song bytes repaired.
 
@@ -18,7 +19,8 @@ No 8 SIDs or no REU? It quietly plays the original Swinth instead, with four dam
 1. Grab `sw8nth.d64` from the [Releases](../../releases) page.
 2. **C64 Ultimate:** load [`RunMeFirst.cfg`](Final%20Version/RunMeFirst.cfg), mount the disk and run it.
    **VICE:** use [`run_sw8nth_vice.sh`](Final%20Version/run_sw8nth_vice.sh) or [`.bat`](Final%20Version/run_sw8nth_vice.bat).
-3. Press SPACE for the next song, or type `01` to `13` to pick one. NTSC sounds best.
+3. Press SPACE for the next song, or type `01` to `13` to pick one. PAL and NTSC both play at the
+   right pitch (on PAL, T switches back to the original flat pitch). C shows the credits.
 
 Keys, the song list, startup behaviour and the song-file format are in the
 **[full manual](Final%20Version/README.md)**.

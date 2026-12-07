@@ -6,7 +6,7 @@ Swish's graphics) for the C64 Ultimate with 8 SIDs (The Tuneful Eight's layout) 
 - Up to 9 new voices play on pairs 1-3, in stereo.
 - New songs 10-13, an open song-file format, a loader with jingles, and Swish display extras.
 
-Closed out on 2026-11-11. **The release is `Final Version/`**; its README is the user-facing documentation
+Closed out on 2026-11-11; **version 1.1 released 2026-12-07** (PAL/NTSC, new screens, drive light fix). **The release is `Final Version/`**; its README is the user-facing documentation
 (credits, song list, keys, startup behaviour, and the song-file format with a tested example).
 This file is the developer handoff (moved here from the root README on 2026-11-12; the root README is now
 the visitors' page). All paths are relative to the repository root. Full decision history: `re/DECISIONS.md`.
@@ -20,6 +20,8 @@ Swinth/
 ├── Final Version/             the release: sw8nth.d64, swinth_fixed.prg, RunMeFirst.cfg, run_sw8nth_vice.sh/.bat, README.md
 ├── release/                   read-only snapshots
 │   ├── v1_2026-11-07_hw_validated/   first 8-SID build, hardware-validated (verify check E)
+│   ├── v1.0_2026-11-11/             release 1.0 (sw8nth.d64 md5 a244d59c..., Sw8nth.zip)
+│   ├── v1.1_2026-12-07/             release 1.1 (sw8nth.d64 md5 93f77b8b..., Sw8nth.zip, README.md)
 │   └── swinth_fixed_2026-11-07/      the original Swinth with 4 damaged song bytes restored: its own
 │                                     deliverable, the base build.py patches, and verify's check A reference
 ├── sources/                   original inputs, never edited
@@ -42,11 +44,14 @@ Swinth/
     │   ├── xplayer.s          extra-voice player, SID mirror, song-change silence
     │   ├── xintro.s           startup: 8-SID check, REU probe, loader, jingle player
     │   ├── xswish.s           R / G / M display extras, song keys
+    │   ├── xscreen.s          startup / keys / credits screens (2026-12-06)
+    │   ├── xscreens.py        the screens as data + Python model (-> xscreens.inc)
     │   ├── xdata.py           song-file format + Python reference player (previews == C64)
     │   ├── xjingle.py         Jumpman clips -> register streams (clip 16 / 23 retuned)
     │   ├── specs/*.json       one per arranged song (written by arrange.py, read by build.py)
     │   ├── ref/v2_pre_reu.prg single-PRG build the user heard (verify check F)
     │   └── README.md          version history of the C64 side (v1-v5)
+    ├── mockups/, screens/     screen mockups and VICE screenshots (local only, .gitignore'd)
     ├── transcribe/            arrangements
     │   ├── tools/arrange.py   one function per song -> specs/<slug>.json + preview WAV + MIDI
     │   ├── tools/sidsynth.py  SID renderer for previews
@@ -89,6 +94,7 @@ cp re/build/sw8nth.d64 "Final Version/" && "Final Version/run_sw8nth_vice.sh"   
   them verify skips E and F and says so on its last line.
 - Build tools: cc65 2.19 (`ca65`, `ld65`, `da65`) and VICE's `c1541`, found on PATH (or in `re/tools/`,
   or via `$C1541`).
+  A local `re/tools/ca65` also needs `re/tools/asminc/` (from the cc65 2.19 source; build.py sets `CA65_INC`).
 
 To release: copy `re/build/sw8nth.d64` to `Final Version/`.
 
@@ -153,25 +159,16 @@ Done and confirmed by the user:
 - **Memories of Green:** retimed version approved ("the timing is much better").
 - **Real C64U, 2026-11-11:** the final disk runs: 8-SID check, REU detection, loader and playback
   confirmed on hardware (user: "it's running upstairs now").
-- The per-song verdicts above were given in VICE; nobody has listened song by song on hardware yet.
+- **All 13 songs on the real C64U (user, 2026-11-12):** the disk ran for a few hours on hardware; every song has been played.
 - **VICE launcher:** fixed so it no longer starts in warp.
+- **Version 1.1 on the real C64U (user, 2026-12-07):** PAL and NTSC "both work flawlessly - audio sounds good", the drive "doesn't bang anymore", "Menus also look good". T works during play (the standard is detected once at startup; switching the Ultimate's video mode mid-program is not followed, by the user's choice).
 
 **REU on the C64U (2026-11-11):** not found at first because a fastload cartridge was selected along with
 the REU (user setup). With the original check restored and `Cartridge=` in RunMeFirst.cfg, it works on hardware.
 Diagnostic detection variants (DMA fallback, register dump) are in `re/archive/reu_diag_2026-11-11.tar.gz`.
 
-**Open: not yet confirmed on real hardware** (built, verify ALL PASS, VICE OK). Nothing after v1 has been, so the list below
-only names what isn't confirmed in VICE either:
-1. **Loader jingle (clip 16):** the oscillator reset, the 50 ms settle and the retuned clip. VICE: 13
-   plays now consistent (corr 0.88-0.98, was 0.15-0.96).
-2. **Silence between songs:** all 8 SIDs zeroed on every song change.
-3. **Spiral (song 3):** never heard by the user.
-4. **Blade Runner (song 12):** the remix (chords no longer mask the bass and tambourine) is not
-   confirmed by the user.
-5. **Labyrinth (song 13):** no feedback. My additions (strings detuned +7 cents, harp echo) can be
-   dropped.
-6. **Buckaroo** and **Memories of Green** new versions: heard as previews, not yet on hardware.
-7. **`run_sw8nth_vice.bat`:** never run on Windows.
+**Open:**
+1. **`run_sw8nth_vice.bat`:** never run on Windows.
 
 **Known, left alone:**
 - Jingle clips 23 and 5 can start a note up to 33 ms late on some SIDs (SID ADSR delay bug). Jumpman

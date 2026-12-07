@@ -16,6 +16,8 @@
 ;   $0F47  JSR $0953            -> JSR xtotext        (STOP: back to text)
 ;   $1035  JMP $0E91            -> JMP xloop          (end of every animation step)
 ;   $0E1F.. title text pointer  -> xtitle             (full key list; the original stops at a stray $00)
+;   2026-12-06: the title is now the KEYS screen (xscreen.s); xtitle is no longer used.
+;   C (2026-12-06): credits screens, from here and from the title (xtget).
 ; Music side (no SID write added or changed; verify.py checks every write):
 ;   m04 (Synth Sample control register) and wreg with Y=4 (extra voices) report gate on/off -> gev;
 ;   xtickexit counts frames and decays the meter levels (xlev).
@@ -48,13 +50,43 @@ xkeys:  cmp     #$52            ; R
         sec
         rts
 @m:     cmp     #$4D            ; M
-        bne     @p              ; v5 (was: bne @d)
+        bne     @t              ; 2026-12-06 (was: bne @p; v5 was: bne @d)
         lda     mmeter
         eor     #1
         sta     mmeter
         bne     @mon
         sta     $D015           ; off: sprites off
 @mon:   sec
+        rts
+; 2026-12-06 T: PAL pitch correction on / off (PAL machines only; NTSC and PAL-N play as written).
+; The tick rewrites the sounding frequencies at once (rtpend -> retouch).
+@t:     cmp     #$54            ; T
+        bne     @cr             ; 2026-12-06 screens (was: bne @p)
+        lda     vidstd
+        cmp     #1
+        bne     @tx
+        lda     retune
+        eor     #$80
+        sta     retune
+        lda     #1
+        sta     rtpend
+@tx:    sec
+        rts
+; 2026-12-06 C: credits screens; the music keeps playing (credits calls xnext1). Back: a fresh
+; animation (restart = hires on + bitmap clear, as H / V; repaint = colours + sprite pointers).
+; User 2026-12-06: "yes" (music on, animation restarts).
+@cr:    cmp     #$43            ; C
+        bne     @p
+        jsr     dcancel
+        lda     #0
+        sta     $D015           ; meters off while in text mode
+        jsr     TOTEXT          ; text mode, vectors restored, screen cleared (as STOP)
+        lda     #1
+        sta     crplay
+        jsr     credits
+        jsr     $1128           ; restart (ends in xrestart)
+        jsr     REPAINT         ; ends in xpaint
+        sec
         rts
 ; v4 (was): @d: eor #$30 / cmp #$0A / rts   (the two instructions this hook replaced: digits = tail)
 ; v5: + / - change the tail length (the original digit code does it: return A = d, carry clear),
@@ -130,7 +162,11 @@ dcancel:
 
 ; v5: patched over the original $0E91 (start the next song when the player is idle). $0E05 now holds
 ; the next song NUMBER 1..99 ($91 = 1: the title code still resets it to that). Order 1..seqlen.
-xnext:  lda     $02DB
+; 2026-12-06 screens: body moved to xnext1 (a subroutine), so the credits screen can keep the songs
+; going while the music plays. was: xnext: lda $02DB / ... / @k: jmp $0EBC
+xnext:  jsr     xnext1
+        jmp     $0EBC
+xnext1: lda     $02DB
         bne     @k
         lda     $0E05
         cmp     #$91
@@ -153,7 +189,7 @@ xnext:  lda     $02DB
         lda     #1
 @s:     sta     $0E05
         jsr     $02DA
-@k:     jmp     $0EBC
+@k:     rts                     ; 2026-12-06 (was: @k: jmp $0EBC)
 
 ; ---------------------------------------------------------------- repaint / restart / exit
 xpaint: jsr     $0968           ; original fill (uniform colours; also overwrites the sprite pointers)
@@ -175,6 +211,9 @@ sprptr: ldx     #7
         rts
 
 xrestart:
+        lda     #0              ; 2026-12-06 screens: play colours (the text screens set blue / light blue)
+        sta     $D020
+        sta     $D021
         jsr     HIRESON
         jmp     xgfix
 

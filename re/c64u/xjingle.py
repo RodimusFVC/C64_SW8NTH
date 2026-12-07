@@ -19,6 +19,7 @@ import os, sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')) + os.sep   # repo root
 sys.path.insert(0, ROOT + 're/fixed/tools')
 from emu6502 import CPU
+import xdata          # 2026-12-06: pal_scale
 
 SID = ROOT + 'sources/Jumpman.sid'   # 2026-11-11 closeout (was: Jumpman.sid)
 CLIPS = [23, 5, 16]           # startup (8 SIDs found), REU found, each song loaded
@@ -202,10 +203,18 @@ def vol_maps():
 KIND = {0: 0, 1: 0, 7: 7, 8: 7, 14: 14, 15: 14}      # freq register -> voice offset
 
 
-def widen(reg, val, fs, sl, sr):
+# 2026-12-06 PAL/NTSC: pal=True = retune on: chip 0 gets the shadow pair scaled (xdata.pal_scale), lo then
+# hi, left and right; chips 1-3 are widened from the scaled pair (xintro.s jwpal). was: def widen(reg, val, fs, sl, sr):
+def widen(reg, val, fs, sl, sr, pal=False):
     """One Jumpman write -> [(addr, val)] in the order xintro.s writes them. fs = 25-byte shadow
     (frequency registers), sl/sr = left/right bases of chips 0..3."""
     w = [(sl[0] + reg, val), (sr[0] + reg, val)]
+    if pal and reg in KIND:
+        fs[reg] = val
+        o = KIND[reg]
+        F = xdata.pal_scale(fs[o] | fs[o + 1] << 8)
+        w = [(sl[0] + o, F & 0xFF), (sr[0] + o, F & 0xFF), (sl[0] + o + 1, F >> 8), (sr[0] + o + 1, F >> 8)]
+        return w + widen_f(o, F, sl, sr)
     if reg == 24:
         hi = val & 0xF0
         for c, vm in zip((1, 2, 3), vol_maps()):
@@ -215,20 +224,26 @@ def widen(reg, val, fs, sl, sr):
         fs[reg] = val
         o = KIND[reg]
         F = fs[o] | fs[o + 1] << 8
-        up = F if F & 0x8000 else F << 1
-        dn = F >> 1
-        cl = (F + (F >> 8)) & 0xFFFF
-        cr = (F - (F >> 8)) & 0xFFFF
-        w += [(sl[1] + o, up & 0xFF), (sr[1] + o, up & 0xFF), (sl[1] + o + 1, up >> 8), (sr[1] + o + 1, up >> 8)]
-        w += [(sl[2] + o, dn & 0xFF), (sr[2] + o, dn & 0xFF), (sl[2] + o + 1, dn >> 8), (sr[2] + o + 1, dn >> 8)]
-        w += [(sl[3] + o, cl & 0xFF), (sl[3] + o + 1, cl >> 8), (sr[3] + o, cr & 0xFF), (sr[3] + o + 1, cr >> 8)]
+        w += widen_f(o, F, sl, sr)
     else:
         for c in (1, 2, 3):
             w += [(sl[c] + reg, val), (sr[c] + reg, val)]
     return w
 
 
-def play_model(stream, sl, sr):
+def widen_f(o, F, sl, sr):
+    """2026-12-06: chips 1-3 from frequency F of voice offset o (was inline in widen)."""
+    up = F if F & 0x8000 else F << 1
+    dn = F >> 1
+    cl = (F + (F >> 8)) & 0xFFFF
+    cr = (F - (F >> 8)) & 0xFFFF
+    w = [(sl[1] + o, up & 0xFF), (sr[1] + o, up & 0xFF), (sl[1] + o + 1, up >> 8), (sr[1] + o + 1, up >> 8)]
+    w += [(sl[2] + o, dn & 0xFF), (sr[2] + o, dn & 0xFF), (sl[2] + o + 1, dn >> 8), (sr[2] + o + 1, dn >> 8)]
+    w += [(sl[3] + o, cl & 0xFF), (sl[3] + o + 1, cl >> 8), (sr[3] + o, cr & 0xFF), (sr[3] + o + 1, cr >> 8)]
+    return w
+
+
+def play_model(stream, sl, sr, pal=False):      # 2026-12-06: pal (was: stream, sl, sr)
     """Reference player: [(tick, addr, val)], tick 0 = first IRQ after jplay. Mirrors jtick."""
     fs = [0] * 25                       # jplay clears the shadow
     out, pos, wt, t = [], 0, 0, 0
@@ -246,7 +261,7 @@ def play_model(stream, sl, sr):
                     break
                 v = stream[pos]
                 pos += 1
-                out += [(t, a, x) for a, x in widen(b, v, fs, sl, sr)]
+                out += [(t, a, x) for a, x in widen(b, v, fs, sl, sr, pal)]
         t += 1
 
 

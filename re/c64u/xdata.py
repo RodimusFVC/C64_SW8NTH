@@ -37,6 +37,12 @@ RING = 300        # ticks the last note of a stream keeps its voice (vibrato) al
 COPY_MIN = 8      # only replace runs longer than this many bytes (a COPY costs 5)
 
 
+def pal_scale(f):
+    """2026-12-06 PAL/NTSC: a frequency written on a PAL machine with retune on (xplayer.s fscale):
+    f + (39 f + 512) >> 10, at most $FFFF. 1 + 39/1024 = 1.038086 ~ NTSC/PAL clock 1.038040."""
+    return min(f + ((39 * f + 512) >> 10), 0xFFFF)
+
+
 def vib_shift(cents):
     """depth amplitude = 2*(F>>s)/F ~= 2/2^s  ->  cents ~= 1731*2/2^s"""
     if not cents:
@@ -147,7 +153,10 @@ class XRef:
     (v1-style 'streams' entries are converted: each stream becomes its own blob region.)"""
     NV = 9
 
-    def __init__(self, songs):
+    # 2026-12-06: pal=True = retune on (PAL machine): every frequency pair written scaled (pal_scale).
+    # was: def __init__(self, songs):
+    def __init__(self, songs, pal=False):
+        self.pal = pal
         self.songs = {}
         for n, sp in songs.items():
             if 'blob' in sp:
@@ -175,6 +184,12 @@ class XRef:
 
     def w(self, v, reg, val):
         self.log.append((self.tick, 1 + v // 3, (v % 3) * 7 + reg, val & 0xFF))
+
+    def wf(self, v, f):
+        """2026-12-06: frequency pair, lo then hi (xplayer.s wfreq), scaled when pal."""
+        if self.pal:
+            f = pal_scale(f)
+        self.w(v, 0, f & 0xFF); self.w(v, 1, f >> 8)
 
     def wchip(self, c, reg, val):
         self.log.append((self.tick, 1 + c, reg, val & 0xFF))
@@ -249,7 +264,8 @@ class XRef:
                             lo = self.fetch(v); self.gate[v] = lo | self.fetch(v) << 8
                             lo = self.fetch(v); self.wait[v] = lo | self.fetch(v) << 8
                         self.F[v] = fl | fh << 8
-                        self.w(v, 0, fl); self.w(v, 1, fh); self.w(v, 4, self.wave[v] | 1)
+                        # 2026-12-06 was: self.w(v, 0, fl); self.w(v, 1, fh); self.w(v, 4, self.wave[v] | 1)
+                        self.wf(v, self.F[v]); self.w(v, 4, self.wave[v] | 1)
                         self.D[v] = self.F[v] >> self.vs[v] if self.vs[v] else 0
                         self.vdc[v] = self.vd[v]; self.ph[v] = 0
                         break
@@ -266,7 +282,8 @@ class XRef:
             if self.vs[v] and self.F[v]:                # (3)
                 if self.vdc[v] == 0:
                     f2 = (self.F[v] + TRI[self.ph[v]] * self.D[v]) & 0xFFFF
-                    self.w(v, 0, f2 & 0xFF); self.w(v, 1, f2 >> 8)
+                    # 2026-12-06 was: self.w(v, 0, f2 & 0xFF); self.w(v, 1, f2 >> 8)
+                    self.wf(v, f2)
                     self.ph[v] = self.ph[v] + 1 if self.ph[v] < 11 else 0
                 else:
                     self.vdc[v] -= 1

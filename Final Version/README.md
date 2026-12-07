@@ -10,6 +10,8 @@ adds four new songs, a few new display options, and an open song format, so you 
 
 On a normal C64, or without an REU, it plays the original Swinth (see "What happens at startup").
 
+**Version 1.1** (December 2026): PAL and NTSC, new startup / keys / credits screens. See "Versions".
+
 
 ## Files
 
@@ -29,8 +31,10 @@ On a normal C64, or without an REU, it plays the original Swinth (see "What happ
    It is The Tuneful Eight's configuration with the REU switched on at 1 MB and any cartridge switched
    off (a cartridge using the same I/O area hides the REU).
 2. Mount `sw8nth.d64` and run it (Run Disk), or type `LOAD"SW8NTH",8` and `RUN`.
-3. The music was written on an NTSC C64. If your machine can run in NTSC mode, use it. On PAL the
-   tempo is the same, but everything plays about 2/3 of a semitone flat.
+3. **PAL or NTSC, both work.** The music was written on an NTSC C64. On PAL, Sw8nth retunes it to the
+   NTSC pitch it was written at (without that, everything plays about 2/3 of a semitone flat). If you
+   grew up with that flat European Swinth, press **T** while it plays to switch the correction off and
+   on. Choose the video standard before you start: Sw8nth checks it once, at startup.
 
 ### VICE (3.x)
 - **Windows:** double-click `run_sw8nth_vice.bat`. It finds `x64sc.exe` in the same folder or on
@@ -40,6 +44,7 @@ On a normal C64, or without an REU, it plays the original Swinth (see "What happ
   run it as `X64SC=/path/to/x64sc ./run_sw8nth_vice.sh`.
 
 Both scripts set up NTSC, 8 SIDs at The Tuneful Eight's addresses, a 1 MB REU and true drive emulation.
+To try PAL, add `-pal` after the script name.
 They also switch off VICE's "autostart warp", which would otherwise race through the loader. Your saved
 VICE settings are not changed. Any extra VICE options you add after the script name are passed on.
 
@@ -65,19 +70,22 @@ doesn't find 8 SIDs and an REU, its music plays exactly like this one. It's a BA
 
 ## What happens at startup
 
-The screen shows "SW8NTH - SWINTH FOR 8 SIDS", then:
+The STARTUP screen (styled after the C64 Ultimate's menus) shows each check as it happens:
 
-1. **"CHECKING FOR 8 SIDS..."** The program checks that all eight SIDs are really there (not mirrors
-   of each other).
+1. **VIDEO STANDARD:** NTSC, PAL or PAL-N (Drean). On PAL, "MUSIC RETUNED TO NTSC PITCH" below it.
+   PAL-N machines run at the NTSC clock, so they play as written.
+2. **8 SIDS:** the program checks that all eight SIDs are really there (not mirrors of each other).
    - **Not found:** "PLAYING ORIGINAL SWINTH". You get the original program: Synth Sample's nine songs
-     on one SID. No song files are loaded.
-2. A Jumpman jingle plays, spread across all eight SIDs.
-3. **"CHECKING FOR REU..."** The REU's size is measured and shown.
-   - **No REU:** "PLAYING ORIGINAL SWINTH", as above. On a C64 Ultimate, make sure no cartridge is
+     on one SID (retuned on PAL, too). No song files are loaded.
+3. A Jumpman jingle plays, spread across all eight SIDs.
+4. **REU:** its size is measured and shown.
+   - **None:** "PLAYING ORIGINAL SWINTH", as above. On a C64 Ultimate, make sure no cartridge is
      selected along with the REU: a cartridge using the same I/O area hides the REU.
-4. Another jingle, then **"LOADING SONG-01 .. OK"**, one line per song, with a short jingle as each
-   one lands. Loading stops at the first missing song number, when the REU is full, or after 99 songs.
-5. The title screen: press SPACE to start.
+5. Another jingle, then **SONGS:** the song numbers appear one by one as they load (yellow while
+   loading, white when in), with a short jingle as each one lands. Loading stops at the first missing
+   song number, when the REU is full, or after 99 songs. Then the drive's error channel is read, so its
+   light doesn't keep flashing after looking for the song that isn't there.
+6. The KEYS screen (the title): press SPACE to start, C for the credits.
 
 Songs play one after another: 1, 2, 3 ... up to the last song loaded (at least 9), then back to 1.
 Every time the song changes, all eight SIDs are silenced first, so no notes hang over.
@@ -98,7 +106,9 @@ Every time the song changes, all eight SIDs are silenced first, so no notes hang
 | R | **New:** colours react to the music |
 | G | **New:** colour gradients |
 | M | **New:** SID meters (8 sprites = 8 SIDs, 3 bars each = all 24 voices) |
-| RUN/STOP | Quit |
+| T | **New:** PAL pitch correction on or off (PAL machines only) |
+| C | **New:** credits (3 pages: SPACE next page, RUN/STOP back). While playing, the music goes on; back from the credits, the pattern starts fresh. Also on the title screen. |
+| RUN/STOP | Back to the title screen. On the title screen: quit to BASIC. |
 
 In the original Swinth the digit keys changed the tail length. Here + and - do that, and the digits pick
 songs.
@@ -126,7 +136,7 @@ their own.
 | 12 | *Blade Runner* (End Titles) | Vangelis | 4:34 | New. From a MIDI, checked against the recording: tempo, the extra instrumental pass before the theme, and the balance. Pitch bends played as tied notes. |
 | 13 | End theme from *Labyrinth* (on "Underground") | Trevor Jones, as credited in the MIDI ("Underground" by David Bowie) | 1:15 | New. From Glenn Reynolds's MIDI sequence. |
 
-Lengths are at 60 ticks per second (NTSC).
+Lengths are at 60 ticks per second (the same on NTSC and PAL).
 
 
 ## Credits
@@ -162,11 +172,23 @@ Runner MIDIs.
 - **Fixes to the original:**
   - Four song bytes that were damaged in Swinth's copy (songs 2, 8 and 9) are restored from Synth
     Sample. Canon keeps Swinth's longer final note.
-  - The title screen now shows the full key list. In the original, a stray zero byte cut it off after
+  - The title screen shows the full key list. In the original, a stray zero byte cut it off after
     "SWINTH".
-- **The name:** the title screen says SW8NTH: Swinth (itself Swish + Synth) with an 8 for the SIDs.
+- **The name:** SW8NTH: Swinth (itself Swish + Synth) with an 8 for the SIDs.
 - **New:** songs 10-13, picking songs by number (01-99), the R / G / M display options, the loader with
   its jingles, and silencing all SIDs between songs.
+- **New in 1.1:** PAL / NTSC detection with the PAL pitch correction (T), the STARTUP, KEYS and CREDITS
+  screens in the C64 Ultimate's style, and the drive light fix.
+
+
+## Versions
+
+- **1.1** (December 2026): video standard detected at startup; on PAL every SID frequency is scaled to
+  the NTSC pitch (Synth Sample's voices, the new voices and the jingles), T switches it off and on.
+  New STARTUP, KEYS (title) and CREDITS screens, drawn in PETSCII in the C64 Ultimate's menu style; C
+  shows the credits. The drive's error light no longer keeps flashing after loading. The version number
+  is on the screens.
+- **1.0** (November 2026): first release.
 
 
 ## Adding your own songs
@@ -239,6 +261,7 @@ INST can appear anywhere in a stream, so one voice can change instruments betwee
 
 **Frequency:** SID register value = Hz × 16777216 / 1022727 (the NTSC clock), rounded. For example
 A4 (440 Hz) = $1C32, C4 = $10C4, E4 = $151F, G4 = $191E. Synth Sample's songs use the same values.
+Always write NTSC values: on PAL machines Sw8nth scales them itself.
 
 **Vibrato:** `vs` = 0 is off. Otherwise, `vd` ticks after each note starts, the pitch swings
 ±2 × (F >> `vs`) in a triangle shape that repeats every 12 ticks (5 Hz). `vs` = 8 is about ±14 cents,
