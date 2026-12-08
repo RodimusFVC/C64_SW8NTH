@@ -112,6 +112,7 @@ xinit:  lda     #<st_start      ; 2026-12-06: frame, STARTUP banner, "PLEASE WAI
         ldy     s_vidH,x
         ldx     #4
         jsr     pval
+        jsr     tload           ; 2026-12-07: song titles for the SONGS screen (every path)
         ldx     #6
         lda     #<l_sid
         ldy     #>l_sid
@@ -226,6 +227,16 @@ rline:  lda     $D012
 ; change and every other base must still read 0. A missing SID (open bus) or a mirror (stock C64:
 ; one SID repeated through $D400-$D7FF) fails.
 sid8detect:
+        ; 2026-12-07 user: "your detector reads voice 3 before writing any volume ($D418 etc.). Cores that keep
+        ; the extra SIDs asleep until they're used see mirrors and drop to 1 SID. Writing each SID's volume
+        ; first would make it work everywhere". Volume $0F into every base first (sidclr below zeroes it).
+        ldx     #7
+@v:     jsr     spset
+        lda     #$0F
+        ldy     #$18
+        sta     (SP),y
+        dex
+        bpl     @v
         ldx     #7
 @i:     jsr     spset
         lda     #$FF

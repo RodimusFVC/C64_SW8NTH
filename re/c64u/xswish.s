@@ -76,7 +76,7 @@ xkeys:  cmp     #$52            ; R
 ; animation (restart = hires on + bitmap clear, as H / V; repaint = colours + sprite pointers).
 ; User 2026-12-06: "yes" (music on, animation restarts).
 @cr:    cmp     #$43            ; C
-        bne     @p
+        bne     @sg             ; 2026-12-07 (was: bne @p)
         jsr     dcancel
         lda     #0
         sta     $D015           ; meters off while in text mode
@@ -86,6 +86,20 @@ xkeys:  cmp     #$52            ; R
         jsr     credits
         jsr     $1128           ; restart (ends in xrestart)
         jsr     REPAINT         ; ends in xpaint
+        sec
+        rts
+; 2026-12-07 S: the SONGS screen (xscreen.s songs), music on; back = a fresh animation, as after C
+@sg:    cmp     #$53            ; S
+        bne     @p
+        jsr     dcancel
+        lda     #0
+        sta     $D015
+        jsr     TOTEXT
+        lda     #1
+        sta     splay
+        jsr     songs
+        jsr     $1128
+        jsr     REPAINT
         sec
         rts
 ; v4 (was): @d: eor #$30 / cmp #$0A / rts   (the two instructions this hook replaced: digits = tail)
@@ -112,42 +126,47 @@ xkeys:  cmp     #$52            ; R
         sbc     #1
         clc
         rts
-@dg:    eor     #$30
-        cmp     #$0A
-        bcs     @ign            ; not a digit: ignored, as before
-        ldx     dpend
-        bne     @two
-        sta     dfirst          ; first digit: border shows it is waiting (3 s, see xloop)
-        inc     dpend
-        lda     frames
-        sta     dtime
-        lda     $D020
-        sta     dbord
-        lda     #DIGCUE
-        sta     $D020
+; 2026-12-07 SONGS screen: the two-digit song numbers are gone (user: S "could replace the entire song
+; pick logic (00, 01, 02, etc)"); digits and every other key: ignored. was:
+; @dg:    eor     #$30
+;         cmp     #$0A
+;         bcs     @ign            ; not a digit: ignored, as before
+;         ldx     dpend
+;         bne     @two
+;         sta     dfirst          ; first digit: border shows it is waiting (3 s, see xloop)
+;         inc     dpend
+;         lda     frames
+;         sta     dtime
+;         lda     $D020
+;         sta     dbord
+;         lda     #DIGCUE
+;         sta     $D020
+; @ign:   sec
+;         rts
+; @two:   pha
+;         jsr     dcancel
+;         lda     dfirst          ; N = 10 * first + second
+;         asl
+;         sta     dtmp
+;         asl
+;         asl
+;         adc     dtmp            ; carry clear (<= 90)
+;         sta     dtmp
+;         pla
+;         clc
+;         adc     dtmp
+;         beq     @ign            ; 00: nothing
+;         cmp     seqlen
+;         beq     @ok
+;         bcs     @ign            ; no such song
+; @ok:    sta     $0E05           ; next song = N: xnext starts it
+;         lda     #$0A            ; stop the current song, as SPACE does
+;         sta     $02DB
+;         jsr     $02DA
+;         sec
+;         rts
+@dg:
 @ign:   sec
-        rts
-@two:   pha
-        jsr     dcancel
-        lda     dfirst          ; N = 10 * first + second
-        asl
-        sta     dtmp
-        asl
-        asl
-        adc     dtmp            ; carry clear (<= 90)
-        sta     dtmp
-        pla
-        clc
-        adc     dtmp
-        beq     @ign            ; 00: nothing
-        cmp     seqlen
-        beq     @ok
-        bcs     @ign            ; no such song
-@ok:    sta     $0E05           ; next song = N: xnext starts it
-        lda     #$0A            ; stop the current song, as SPACE does
-        sta     $02DB
-        jsr     $02DA
-        sec
         rts
 
 ; v5: half-typed song number cancelled: border back
@@ -173,6 +192,7 @@ xnext1: lda     $02DB
         bne     @n
         lda     #1
 @n:     sta     xsong
+        sta     cursong         ; 2026-12-07: the song playing now (SONGS screen)
         ldx     #$91            ; command: song 1 = $91 (poly, as the original), 2..9 = n,
         cmp     #1              ; 10+ = stop (no Synth Sample song; xcmd plays the file solo)
         beq     @c
@@ -208,6 +228,27 @@ sprptr: ldx     #7
         sta     $07F8,x
         dex
         bpl     @p
+        rts
+
+; 2026-12-07 user: "Our VU meter blinks like crazy ... once they're turned on, they need to STAY ON".
+; Cause: hires.o's fill loop ($0B38, run by every colour repaint = every colour event / F1-F5) filled
+; $0400-$07FF, the sprite pointers $07F8-$07FF included; until xpaint put them back, the 8 meter sprites
+; showed whatever memory the colour byte pointed at (verify check P: 8 wrong pointer writes per repaint).
+; Patched: $0B38 -> JSR xfill / JMP $0B4D. Same fill, the 1000 screen cells only; the original loop's
+; end state (X = Y = 0, $C3/$C4 = $0800, A = the fill byte).
+xfill:  lda     $096E           ; the fill byte the original loop used
+        ldx     #0
+@f:     sta     $0400,x
+        sta     $0500,x
+        sta     $0600,x
+        sta     $06E8,x         ; to $07E7: the sprite pointers above stay
+        inx
+        bne     @f
+        ldy     #0
+        sty     $C3
+        ldy     #8
+        sty     $C4
+        ldy     #0
         rts
 
 xrestart:

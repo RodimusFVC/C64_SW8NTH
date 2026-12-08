@@ -270,11 +270,17 @@ def main():
     # $0E16 LDA #$93 / JSR $FFD2 / LDA (#0) -> JSR xkeyscr / JMP $0E3C (clear, black, print loop skipped)
     k = lab['xkeyscr']
     patch(0x0E16, [0xA9, 0x93, 0x20, 0xD2, 0xFF, 0xA9], [0x20, k & 0xFF, k >> 8, 0x4C, 0x3C, 0x0E], 'title = keys screen')
+    # 2026-12-07 meters: hires fill loop ($0B38 LDX #4 .. BNE, 21 bytes, filled $0400-$07FF incl. the sprite
+    # pointers) -> JSR xfill / JMP $0B4D (the instruction after the loop)
+    k = lab['xfill']
+    patch(0x0B38, [0xA2, 0x04, 0x86, 0xC4, 0xA0, 0x00, 0x84, 0xC3, 0xAD, 0x6E, 0x09, 0x91, 0xC3, 0xC8, 0xD0, 0xFB,
+                   0xE6, 0xC4, 0xCA, 0xD0, 0xF6], [0x20, k & 0xFF, k >> 8, 0x4C, 0x4D, 0x0B], 'hires fill (meters)')
     k = lab['xtget']                     # title wait loop: C = credits, STOP = exit with BASIC's colours
     patch(0x0E3C, [0x20, 0xE4, 0xFF], [0x20, k & 0xFF, k >> 8], 'title key')
     out = bytes(prg) + xbin
     end = END + len(xbin)
-    assert end < 0x8F00
+    # 2026-12-07: TITLES lives at $8000-$8EFF at run time (was: assert end < 0x8F00)
+    assert end < 0x8000, 'program reaches $%04X: TITLES is loaded at $8000' % end
     # v3: the REU main PRG only makes sense with its song files -> build_reu/ + D64 only.
     # (OUT_PRG keeps the last single-PRG build the user tested: ref/v2_pre_reu.prg)
     open(OUT_DIR + 'swinth.prg', 'wb').write(out)
@@ -285,6 +291,10 @@ def main():
     for n in SONGS:
         # v4 (was): cmd += ['-write', OUT_DIR + 'song%d.prg' % n, 'song%d' % n]
         cmd += ['-write', OUT_DIR + fname(n) + '.prg', fname(n)]
+    # 2026-12-07: song titles (titles.txt -> TITLES, make_titles.py), after the songs on the disk
+    import make_titles
+    open(OUT_DIR + 'titles.prg', 'wb').write(make_titles.build(open(HERE + 'titles.txt').readlines()))
+    cmd += ['-write', OUT_DIR + 'titles.prg', 'titles']
     subprocess.run(cmd, check=True, capture_output=True)
     print('wrote %s  (%d bytes, load $0801-$%04X; xplayer+data $%04X-$%04X, song data %d bytes, %d SID sites)'
           % (OUT_DIR + 'swinth.prg', len(out), end - 1, END, end - 1, nbytes, len(sites)))

@@ -6,7 +6,7 @@ Swish's graphics) for the C64 Ultimate with 8 SIDs (The Tuneful Eight's layout) 
 - Up to 9 new voices play on pairs 1-3, in stereo.
 - New songs 10-13, an open song-file format, a loader with jingles, and Swish display extras.
 
-Closed out on 2026-11-11; **version 1.1 released 2026-12-07** (PAL/NTSC, new screens, drive light fix). **The release is `Final Version/`**; its README is the user-facing documentation
+Closed out on 2026-11-11; **version 1.1 released 2026-12-07** (PAL/NTSC, new screens, drive light fix), **1.2 the same day** (SONGS screen + TITLES, steady meters, 8-SID check sets volumes first). **The release is `Final Version/`**; its README is the user-facing documentation
 (credits, song list, keys, startup behaviour, and the song-file format with a tested example).
 This file is the developer handoff (moved here from the root README on 2026-11-12; the root README is now
 the visitors' page). All paths are relative to the repository root. Full decision history: `re/DECISIONS.md`.
@@ -22,6 +22,7 @@ Swinth/
 │   ├── v1_2026-11-07_hw_validated/   first 8-SID build, hardware-validated (verify check E)
 │   ├── v1.0_2026-11-11/             release 1.0 (sw8nth.d64 md5 a244d59c..., Sw8nth.zip)
 │   ├── v1.1_2026-12-07/             release 1.1 (sw8nth.d64 md5 93f77b8b..., Sw8nth.zip, README.md)
+│   ├── v1.2_2026-12-07/             release 1.2 (sw8nth.d64 md5 0c1c44e4..., Sw8nth.zip, README.md)
 │   └── swinth_fixed_2026-11-07/      the original Swinth with 4 damaged song bytes restored: its own
 │                                     deliverable, the base build.py patches, and verify's check A reference
 ├── sources/                   original inputs, never edited
@@ -46,6 +47,7 @@ Swinth/
     │   ├── xswish.s           R / G / M display extras, song keys
     │   ├── xscreen.s          startup / keys / credits screens (2026-12-06)
     │   ├── xscreens.py        the screens as data + Python model (-> xscreens.inc)
+    │   ├── titles.txt         song titles (one per line) -> make_titles.py -> TITLES on the disk (2026-12-07)
     │   ├── xdata.py           song-file format + Python reference player (previews == C64)
     │   ├── xjingle.py         Jumpman clips -> register streams (clip 16 / 23 retuned)
     │   ├── specs/*.json       one per arranged song (written by arrange.py, read by build.py)
@@ -97,6 +99,34 @@ cp re/build/sw8nth.d64 "Final Version/" && "Final Version/run_sw8nth_vice.sh"   
   A local `re/tools/ca65` also needs `re/tools/asminc/` (from the cc65 2.19 source; build.py sets `CA65_INC`).
 
 To release: copy `re/build/sw8nth.d64` to `Final Version/`.
+
+## Releasing (GitHub)
+
+The repository holds the source and the manuals; the disk and zip go up as files on a GitHub Release
+(`.gitignore` keeps `Final Version/*.d64` / `*.zip` out on purpose). The user runs git; these are the steps.
+
+1. Copy `re/build/sw8nth.d64` to `Final Version/`, update the manual's "Versions" section and
+   `xscreens.VERSION`, rebuild `Final Version/Sw8nth.zip`, snapshot the files in `release/vX.Y_date/`.
+2. Commit and push the source: `git add -A`, `git commit`, `git push`.
+3. **One tag per version, never reused** (`v1.0`, `v1.1`, ...). Tag the commit just pushed and push the tag:
+   ```
+   git tag vX.Y
+   git push origin vX.Y
+   ```
+4. On GitHub: "Draft a new release", **pick the existing tag** from the list (typing a new name makes GitHub
+   create it on the latest commit), attach `Sw8nth.zip` and `sw8nth.d64`, tick "Set as the latest release".
+
+**Fixing a tag that is on the wrong commit: move it, never delete it.** Deleting a tag turns its release
+into a draft (2026-12-07: a release was lost that way). The release's "Source code" downloads are built
+from the tag's commit, so moving the tag fixes them:
+```
+git show -s --format="%h %ad %s" --date=short vX.Y     # which commit the tag is on
+git tag -f vX.Y <commit-hash>
+git push -f origin vX.Y
+```
+Undo a commit that is not pushed yet, keeping the files: `git reset HEAD~1` (never `--hard`: it throws away
+the working changes). Tags: `v1.0` = the 2026-11-12 commit, `v1.1` = the 2026-12-07 commit, `v1.2` = the commit of the 1.2 release.
+
 
 **Two deliverables:** Sw8nth (the 8-SID remake) and the fixed original Swinth (`release/swinth_fixed_2026-11-07/`:
 4 damaged song bytes restored from Synth Sample; table and evidence in its README). From a clean clone,
@@ -161,6 +191,7 @@ Done and confirmed by the user:
   confirmed on hardware (user: "it's running upstairs now").
 - **All 13 songs on the real C64U (user, 2026-11-12):** the disk ran for a few hours on hardware; every song has been played.
 - **VICE launcher:** fixed so it no longer starts in warp.
+- **Version 1.2 on the real C64U (user, 2026-12-07):** "It works great" (SONGS screen, meters, 8-SID check).
 - **Version 1.1 on the real C64U (user, 2026-12-07):** PAL and NTSC "both work flawlessly - audio sounds good", the drive "doesn't bang anymore", "Menus also look good". T works during play (the standard is detected once at startup; switching the Ultimate's video mode mid-program is not followed, by the user's choice).
 
 **REU on the C64U (2026-11-11):** not found at first because a fastload cartridge was selected along with

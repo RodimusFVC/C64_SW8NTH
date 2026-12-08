@@ -11,7 +11,8 @@ compares the 6502's screen RAM / colour RAM with model().
 BLUE, RED, WHITE, YELLOW, LGREY, LGREEN, BG = 6, 2, 1, 7, 15, 13, 14
 BALL, HL, VL, TL, TR, BL, BR, TRI_L, TRI_R, RSP = 0x51, 0x40, 0x5D, 0x55, 0x49, 0x4A, 0x4B, 0x69, 0x5F, 0xA0
 REP, END = 0xFE, 0xFF
-VERSION = 'V1.1'      # 2026-12-06 user: "a version number" (the 2026-11-11 release = 1.0)
+# 2026-12-07: V1.2 (meters, 8-SID probe, SONGS screen). was: VERSION = 'V1.1'
+VERSION = 'V1.2'      # 2026-12-06 user: "a version number" (the 2026-11-11 release = 1.0)
 SIDE_ROWS = range(3, 23)
 
 
@@ -55,7 +56,8 @@ def bottom(s, version=False):
     return (24, 1, WHITE, text(s))
 
 
-KEYS = [('SPACE', 'PLAYS THE NEXT SONG'), ('01-99', 'PLAYS THAT SONG'),
+# 2026-12-07 SONGS screen: S replaces the two-digit song numbers. was: ('01-99', 'PLAYS THAT SONG')
+KEYS = [('SPACE', 'PLAYS THE NEXT SONG'), ('S', 'SONG LIST: PICK A SONG'),
         ('I', 'MAX INCREMENT 32>16>8>4'), ('E', 'MIN INCREMENT 1<->2'),
         ('H', 'HORIZONTAL SYMMETRY'), ('V', 'VERTICAL SYMMETRY'),
         ('F1', 'COLOR #1'), ('F3', 'COLOR #2'), ('F5', 'COLOR #3'), ('F7', 'RANDOM COLORS'),
@@ -64,7 +66,8 @@ KEYS = [('SPACE', 'PLAYS THE NEXT SONG'), ('01-99', 'PLAYS THAT SONG'),
 
 
 def keys_screen():
-    r = [banner('KEYS'), bottom('SPACE=START  C=CREDITS  STOP=EXIT', version=True)]
+    # 2026-12-07 was: bottom('SPACE=START  C=CREDITS  STOP=EXIT', version=True)
+    r = [banner('KEYS'), bottom('SPACE=START S=SONGS C=CREDITS', version=True)]
     t = 'HIT SPACE BAR TO START'
     r.append((4, 2 + (36 - len(t)) // 2, YELLOW, text(t)))
     for i, (k, d) in enumerate(KEYS):
@@ -113,6 +116,57 @@ def credits_screen(page):
     return r
 
 
+# ---------------------------------------------------------------- 2026-12-07 SONGS screen
+# Titles: the TITLES file (make_titles.py, loaded at $8000) wins; songs 1-9 fall back to the names built
+# in here (so plain Swinth has a list too); anything else is "SONG nn". A list line: column 2 = the
+# now-playing ball, columns 3-36 = "NN TITLE" padded to 34 (reverse = the cursor). 16 lines, rows 6-21.
+BUILTIN = ['THE STATIONARY ARK', 'SATURDAYS IN SILEZIA', 'SPIRAL', 'TUBULAR BELLS', 'MAGIC SHADOWS',
+           'A CLOCKWORK ORANGE', 'OXYGENE PART 2', 'CANON', 'ENOLA GAY']
+LIST_ROW, LIST_N, LINE_W, NOWP_W = 6, 16, 34, 24
+SONG_STRINGS = {'s_nowp': 'NOW PLAYING', 's_above': 'MORE ABOVE', 's_below': 'MORE BELOW', 's_song': 'SONG '}
+
+
+def songs_screen(from_play):
+    k = 'CRSR=MOVE RETURN=PLAY STOP=BACK' if from_play else 'CRSR=MOVE RETURN=START STOP=BACK'
+    return [banner('SONGS'), bottom(k, version=True)]
+
+
+def title_of(n, titles):
+    """Song n (1..99): title text. titles = the TITLES file's bytes after the load address (b'' = none)."""
+    lines = titles.split(b'\0')[0].split(b'\r') if titles else []
+    if n <= len(lines) and lines[n - 1]:
+        return lines[n - 1].decode('ascii')
+    if n <= len(BUILTIN):
+        return BUILTIN[n - 1]
+    return 'SONG %02d' % n
+
+
+def petscii_sc(t):
+    return [ord(c) - 64 if 'A' <= c <= 'Z' else (ord(c) if 32 <= ord(c) <= 63 else 63) for c in t]
+
+
+def songs_model(titles, nsongs, cur, top, playing, from_play):
+    """Records of the whole SONGS screen in this state (cur, top: 0-based; playing: song number, 0 = none)."""
+    r = songs_screen(from_play)
+    if from_play and playing:
+        r.append((4, 2, YELLOW, text(SONG_STRINGS['s_nowp'])))
+        r.append((4, 14, WHITE, petscii_sc(('%02d %s' % (playing, title_of(playing, titles)))[:NOWP_W])))
+    if top > 0:
+        r.append((5, 38 - len(SONG_STRINGS['s_above']), YELLOW, text(SONG_STRINGS['s_above'])))
+    if top + LIST_N < nsongs:
+        r.append((22, 38 - len(SONG_STRINGS['s_below']), YELLOW, text(SONG_STRINGS['s_below'])))
+    for i in range(LIST_N):
+        idx = top + i
+        if idx >= nsongs:
+            break
+        row = LIST_ROW + i
+        line = ('%02d %s' % (idx + 1, title_of(idx + 1, titles)))[:LINE_W].ljust(LINE_W)
+        r.append((row, 3, WHITE, [x | (0x80 if idx == cur else 0) for x in petscii_sc(line)]))
+        if idx + 1 == playing:
+            r.append((row, 2, YELLOW, [BALL]))
+    return r
+
+
 def start_screen():
     return [banner('STARTUP'), bottom('PLEASE WAIT ...', version=True)]
 
@@ -157,7 +211,8 @@ def model(records, frame=True):
 
 
 SCREENS = {'st_frame': FRAME, 'st_start': start_screen(), 'st_keys': keys_screen(),
-           'st_cr1': credits_screen(0), 'st_cr2': credits_screen(1), 'st_cr3': credits_screen(2)}
+           'st_cr1': credits_screen(0), 'st_cr2': credits_screen(1), 'st_cr3': credits_screen(2),
+           'st_songp': songs_screen(True), 'st_songt': songs_screen(False)}      # 2026-12-07
 
 
 def gen_inc(path):
@@ -171,6 +226,14 @@ def gen_inc(path):
         assert len(s) == 36
         L.append('%s .byte "%s", 0' % (name + ':', s))
         n += 37
+    for name, t in SONG_STRINGS.items():                 # 2026-12-07: screen codes, 0-terminated
+        L.append('%s .byte %s,0' % (name + ':', ','.join('$%02X' % x for x in text(t))))
+    b = b''.join(t.encode('ascii') + b'\r' for t in BUILTIN) + b'\0'
+    L.append('tbuilt: .byte %s' % ','.join('$%02X' % x for x in b))   # songs 1-9 (TITLES format)
     L.append('NCRPAGES = %d' % len(CREDITS))
+    L.append('LISTROW = %d' % LIST_ROW)
+    L.append('LISTN = %d' % LIST_N)
+    L.append('LINEW = %d' % LINE_W)
+    L.append('NOWPW = %d' % NOWP_W)
     open(path, 'w').write('\n'.join(L) + '\n')
     return n

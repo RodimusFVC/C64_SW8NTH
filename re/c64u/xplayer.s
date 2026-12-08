@@ -960,6 +960,17 @@ rfull:  .byte   0               ; loadall: REU full
 nlen:   .byte   0               ; nbuf length (pdec / prsize)
 pyt:    .byte   0
 nbuf:   .res    8
+cursong: .byte  0               ; 2026-12-07 SONGS screen: song playing now (0 = none, title screen)
+splay:  .byte   0               ; SONGS opened from the play screen
+scur:   .byte   0               ; cursor (song index 0..)
+stp:    .byte   0               ; first song shown
+tn:     .byte   0
+sbw:    .byte   0
+slen:   .byte   0
+srev:   .byte   0
+si:     .byte   0
+sidx:   .byte   0
+slbuf:  .res    40
 seqlen: .byte   0               ; v5: songs in the play order = max(9, nsongs)
 xsong:  .byte   0               ; v5: song number for the next command (xnext), 0 = from the command
 xidx:   .byte   0

@@ -10,14 +10,14 @@ adds four new songs, a few new display options, and an open song format, so you 
 
 On a normal C64, or without an REU, it plays the original Swinth (see "What happens at startup").
 
-**Version 1.1** (December 2026): PAL and NTSC, new startup / keys / credits screens. See "Versions".
+**Version 1.2** (December 2026): a SONGS screen to pick songs (S), steady SID meters. See "Versions".
 
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `sw8nth.d64` | The program and all songs (`SW8NTH`, `SONG-01` .. `SONG-13`). |
+| `sw8nth.d64` | The program, all songs and their titles (`SW8NTH`, `SONG-01` .. `SONG-13`, `TITLES`). |
 | `RunMeFirst.cfg` | C64 Ultimate settings: 8 SIDs at the right addresses, stereo mixer, REU on at 1 MB, no cartridge. |
 | `run_sw8nth_vice.bat` | Starts the disk in VICE on Windows. |
 | `run_sw8nth_vice.sh` | Starts the disk in VICE on Linux / macOS. |
@@ -85,7 +85,7 @@ The STARTUP screen (styled after the C64 Ultimate's menus) shows each check as i
    loading, white when in), with a short jingle as each one lands. Loading stops at the first missing
    song number, when the REU is full, or after 99 songs. Then the drive's error channel is read, so its
    light doesn't keep flashing after looking for the song that isn't there.
-6. The KEYS screen (the title): press SPACE to start, C for the credits.
+6. The KEYS screen (the title): press SPACE to start, S to pick a song first, C for the credits.
 
 Songs play one after another: 1, 2, 3 ... up to the last song loaded (at least 9), then back to 1.
 Every time the song changes, all eight SIDs are silenced first, so no notes hang over.
@@ -96,7 +96,7 @@ Every time the song changes, all eight SIDs are silenced first, so no notes hang
 | Key | Action |
 |---|---|
 | SPACE | Next song |
-| 01 - 99 | Play that song: type two digits. The border turns white until the second digit (3 s). |
+| S | **New:** the SONGS screen: all songs with their titles. Cursor up / down to choose, RETURN to play it (the song already playing just carries on), RUN/STOP or S to go back. The music keeps playing; back from the list, the pattern starts fresh. On the title screen, RETURN starts playing with the song chosen. |
 | + / - | Longer / shorter tail |
 | I | Max step 32 > 16 > 8 > 4 |
 | E | Min step 1 <-> 2 |
@@ -110,8 +110,8 @@ Every time the song changes, all eight SIDs are silenced first, so no notes hang
 | C | **New:** credits (3 pages: SPACE next page, RUN/STOP back). While playing, the music goes on; back from the credits, the pattern starts fresh. Also on the title screen. |
 | RUN/STOP | Back to the title screen. On the title screen: quit to BASIC. |
 
-In the original Swinth the digit keys changed the tail length. Here + and - do that, and the digits pick
-songs.
+In the original Swinth the digit keys changed the tail length. Here + and - do that. (Up to version 1.1
+the digits picked songs; the SONGS screen does that now.)
 
 
 ## Song list
@@ -175,14 +175,22 @@ Runner MIDIs.
   - The title screen shows the full key list. In the original, a stray zero byte cut it off after
     "SWINTH".
 - **The name:** SW8NTH: Swinth (itself Swish + Synth) with an 8 for the SIDs.
-- **New:** songs 10-13, picking songs by number (01-99), the R / G / M display options, the loader with
-  its jingles, and silencing all SIDs between songs.
+- **New:** songs 10-13, the R / G / M display options, the loader with its jingles, and silencing all
+  SIDs between songs.
 - **New in 1.1:** PAL / NTSC detection with the PAL pitch correction (T), the STARTUP, KEYS and CREDITS
   screens in the C64 Ultimate's style, and the drive light fix.
+- **New in 1.2:** the SONGS screen (S) with song titles from the `TITLES` file, steady SID meters, and a
+  wider 8-SID check.
 
 
 ## Versions
 
+- **1.2** (December 2026): S opens the SONGS screen to see all songs and pick one while the music plays
+  (it replaces typing two-digit song numbers); titles come from the `TITLES` file on the disk (see
+  "Song titles"), and songs 1-9 have their names built in, so plain Swinth has a list too. The SID
+  meters no longer flicker (each colour change briefly pointed their sprites at the wrong memory). The
+  8-SID check now sets every SID's volume before testing, so setups that keep extra SIDs asleep until
+  they are used are detected too.
 - **1.1** (December 2026): video standard detected at startup; on PAL every SID frequency is scaled to
   the NTSC pitch (Synth Sample's voices, the new voices and the jingles), T switches it off and on.
   New STARTUP, KEYS (title) and CREDITS screens, drawn in PETSCII in the C64 Ultimate's menu style; C
@@ -200,7 +208,8 @@ startup. To add one:
 2. Put it on the disk with the next free number. Songs must be numbered **without gaps**, because the
    loader stops at the first missing number. The disk has `SONG-01` .. `SONG-13`, so the next is
    `SONG-14`.
-3. Run the disk. Your song plays in turn after song 13, or type its two-digit number.
+3. Run the disk. Your song plays in turn after song 13, or pick it on the SONGS screen (S). Give it a
+   title in `TITLES` (see "Song titles"); without one it is listed as `SONG 14`.
 
 With VICE's `c1541` tool (any D64 editor works too):
 
@@ -286,6 +295,24 @@ SID pair 1:
 
 Save those 35 bytes as `song-14.prg` and write it to the disk as `song-14`. Tested: the loader reports
 "14 SONGS LOADED", and song 14 plays the three notes and ends.
+
+### Song titles
+
+The SONGS screen takes its titles from the file `TITLES` on the disk: one title per line, in song order
+(line 1 = `SONG-01`, up to 99 lines), at most 31 characters each, upper-case letters, digits, space and
+the punctuation `! " # $ % & ' ( ) * + , - . / : ; < = > ?`. An empty line means no title: songs 1-9
+then use the names built into the program, any other song shows as `SONG nn`. `TITLES` wins over the
+built-in names, so you can rename songs 1-9 too.
+
+The repository has the tool: write the titles into a text file and convert it.
+
+```
+python3 re/c64u/make_titles.py titles.txt titles.prg
+c1541 -attach sw8nth.d64 -delete titles -write titles.prg titles
+```
+
+`TITLES` is a PRG file (load address $8000): the titles in PETSCII, each ending in a carriage return
+($0D), then a zero byte. Sw8nth loads it to $8000-$8EFF at startup, so it must stay under 3840 bytes.
 
 ### Tips
 - Use the whole range: three chips × three voices. Put loud parts (bass, drums) on a chip with a high

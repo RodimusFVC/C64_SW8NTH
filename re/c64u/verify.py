@@ -90,6 +90,7 @@ class Machine:
         self.chrout = []
         self.lfs = self.nam = None
         self.drv, self.st = [], []                # 2026-12-06 drive error channel calls
+        self.ptrlog = None                        # 2026-12-07: set to [] to log sprite pointer writes
         if songs_dir:
             m[0xBA] = 8
             self.call(info['labels']['xinit'], ())      # loader, then JMP $1301 (relocator)
@@ -97,6 +98,8 @@ class Machine:
             self.call(0x1301, ())                       # the real relocator
 
     def onw(self, a, v):
+        if 0x07F8 <= a <= 0x07FF and self.ptrlog is not None:   # 2026-12-07: sprite pointer writes (check P)
+            self.ptrlog.append((a, v))
         if 0xD400 <= a <= 0xD7FF:
             self.log.append((self.tick, a, v))
         elif a == 0xDF01 and (v & 0x80) and self.songs_dir:
@@ -517,7 +520,8 @@ def check_v5():
     Mn, marks = session(NEW, plan, songs_dir=NEW_SONGS, sid8=False)
     Mo, marks_o = session(OLD, plan)
     on1 = [x for x in Mn.log if (chip_of(x[1]) or (9,))[0] in (1, 2, 3)]
-    i1 = (not Mn.loads and Mn.m[L['nsongs']] == 0 and Mn.m[L['seqlen']] == 9 and marks == marks_o
+    # 2026-12-07: TITLES is loaded on every path (was: not Mn.loads)
+    i1 = (Mn.loads == ['titles'] and Mn.m[L['nsongs']] == 0 and Mn.m[L['seqlen']] == 9 and marks == marks_o
           and [(t, a - 0xD400, v) for t, a, v in Mn.log if chip_of(a) and chip_of(a)[:2] == (0, 'L')] == [(t, a - 0xD400, v) for t, a, v in Mo.log]
           and not on1)
     print('  I no 8 SIDs: no files loaded, play order 1-9, SID1 == unpatched player, chips 1-3 silent : %s' % ('PASS' if i1 else 'FAIL'))
@@ -538,14 +542,15 @@ def check_v5():
             if pos + pg > lim:
                 break
             pos += pg; fit += 1
-        exp_loads = ['song-%02d' % n for n in range(1, fit + 2)]   # + the missing / too-big one
+        # 2026-12-07: TITLES first. was: exp_loads = ['song-%02d' % n for n in range(1, fit + 2)]
+        exp_loads = ['titles'] + ['song-%02d' % n for n in range(1, fit + 2)]   # + the missing / too-big one
         dirok = all(M.m[L['dlenL'] + i] | M.m[L['dlenH'] + i] << 8 == len(open(NEW_SONGS + 'song-%02d.prg' % (i + 1), 'rb').read()) - 2
                     for i in range(ns))
         j = nb == want_banks and ns == fit and M.loads == exp_loads and dirok
         # 2026-12-06: the failed last LOAD is followed by one read of the drive's error channel
         j &= M.drv == [('open', (15, 8, 15), ''), ('chkin', 15), ('read', 'status'), ('clrchn',), ('close', 15)]
         print('  J/K REU %5d KB: banks %3d, songs %2d of %d, loads %s..%s, directory ok %s : %s'
-              % (kb, nb, ns, nfiles, M.loads[0], M.loads[-1], dirok, 'PASS' if j else 'FAIL'))
+              % (kb, nb, ns, nfiles, M.loads[1], M.loads[-1], dirok, 'PASS' if j else 'FAIL'))
         print('    screen: %r' % txt)
         ok &= j
     # J2 REU full: a 64 KB REU and 15 copies of song 10 (~5 KB each): loading must stop at the 13th
@@ -559,7 +564,9 @@ def check_v5():
     fit = 256 // pg
     M = Machine(NEW, td, reu_kb=64)
     txt = bytes(M.chrout).decode('ascii', 'replace').replace('\r', ' | ')
-    j2 = M.m[L['nbanks']] == 1 and M.m[L['nsongs']] == fit and M.loads == ['song-%02d' % n for n in range(1, fit + 2)] and 'REU FULL' in txt
+    # 2026-12-07: no TITLES in this folder: that load fails first (titles empty), the rest as before
+    j2 = (M.m[L['nbanks']] == 1 and M.m[L['nsongs']] == fit and M.loads == ['titles'] + ['song-%02d' % n for n in range(1, fit + 2)]
+          and 'REU FULL' in txt and M.m[0x8000] == 0)
     print('  J2 REU full (64 KB, %d pages per song): %d songs loaded, stopped at %s : %s' % (pg, M.m[L['nsongs']], M.loads[-1], 'PASS' if j2 else 'FAIL'))
     print('    screen tail: %r' % txt[-80:])
     ok &= j2
@@ -592,10 +599,14 @@ def check_v5():
         return M.cpu.c, M.cpu.a
     r = []
     M.m[0xD020] = 0
-    c1 = key(0x31); cue = M.m[0xD020]; key(0x30); r.append(M.m[0x0E05] == 10 and cue == 1 and M.m[0xD020] == 0 and c1[0] == 1)
-    key(0x30); key(0x37); r.append(M.m[0x0E05] == 7)
-    key(0x39); key(0x39); r.append(M.m[0x0E05] == 7)            # 99 > seqlen: ignored (was: 11)
-    key(0x30); key(0x30); r.append(M.m[0x0E05] == 7)            # 00: ignored
+    # 2026-12-07 SONGS screen: the two-digit song numbers are gone; digits are ignored (carry set, $0E05 and
+    # the border unchanged). was:
+    # c1 = key(0x31); cue = M.m[0xD020]; key(0x30); r.append(M.m[0x0E05] == 10 and cue == 1 and M.m[0xD020] == 0 and c1[0] == 1)
+    # key(0x30); key(0x37); r.append(M.m[0x0E05] == 7)
+    # key(0x39); key(0x39); r.append(M.m[0x0E05] == 7)            # 99 > seqlen: ignored (was: 11)
+    # key(0x30); key(0x30); r.append(M.m[0x0E05] == 7)            # 00: ignored
+    for d in (0x31, 0x30, 0x37, 0x39):
+        r.append(key(d)[0] == 1 and M.m[0x0E05] == 5 and M.m[0xD020] == 0)
     M.m[0x0DEE] = 0x1F
     r.append(key(0x2B) == (0, 4) and key(0x2D) == (0, 2))
     M.m[0x0DEE] = 9 * 8 + 7
@@ -604,7 +615,7 @@ def check_v5():
     r.append(key(0x2D)[0] == 1)
     r.append(key(0x41)[0] == 1)                                 # other keys: skipped, as before
     m1 = all(r)
-    print('  M keys (10, 07, 99 ignored, 00 ignored, +/-, clamps, other key) %s : %s' % (r, 'PASS' if m1 else 'FAIL'))
+    print('  M keys (digits ignored, +/-, clamps, other key) %s : %s' % (r, 'PASS' if m1 else 'FAIL'))
     ok &= m1
     return ok
 
@@ -788,6 +799,122 @@ def check_screens():
     return ok
 
 
+def check_meters():
+    """2026-12-07 P: a colour repaint ($10C4, what every colour event and F1-F5 run) never writes anything
+    but the meter sprite pointers into $07F8-$07FF. The hires fill used to fill all of $0400-$07FF: until
+    xpaint put the pointers back, the 8 meter sprites showed whatever memory the colour byte pointed at."""
+    L = info['labels']
+    print('== meters (2026-12-07)')
+    M = Machine(NEW, NEW_SONGS)
+    M.m[0x0978] = 0xFF                            # multicolour (as Swinth runs it)
+    sprpt = list(M.m[L['sprpt']:L['sprpt'] + 8])
+    ok = True
+    for c1, c2, c3 in ((5, 7, 2), (14, 3, 9), (1, 1, 1)):
+        M.m[0x0DEB], M.m[0x0DEC], M.m[0x0DED] = c1, c2, c3
+        M.ptrlog = []
+        M.call(0x10C4, ())
+        bad = [(a, v) for a, v in M.ptrlog if v != sprpt[a - 0x07F8]]
+        fill = M.m[0x096E]                        # the screen itself: all 1000 cells = the fill byte
+        p = not bad and list(M.m[0x07F8:0x0800]) == sprpt and all(x == fill for x in M.m[0x0400:0x07E8])
+        print('  P repaint colours %2d/%2d/%2d: pointer writes %d, wrong %d : %s'
+              % (c1, c2, c3, len(M.ptrlog), len(bad), 'PASS' if p else 'FAIL'))
+        ok &= p
+    M.ptrlog = None
+    # Q (2026-12-07): the 8-SID probe writes a volume into every SID before anything else (SIDs that sleep
+    # until their volume is set would otherwise read as mirrors). The probe itself needs real SIDs, so only
+    # its write order is checked (sid8detect runs with the trap off; it then reports 'not found').
+    M = Machine(NEW, NEW_SONGS)
+    del M.ltraps[L['sid8detect']]
+    M.log = []
+    M.call(L['sid8detect'], ())
+    first = [(a, v) for t, a, v in M.log[:8]]
+    want = [(b + 0x18, 0x0F) for b in [M.m[L['sidlo'] + x] | M.m[L['sidhi'] + x] << 8 for x in range(7, -1, -1)]]
+    q = first == want and len(M.log) > 8
+    print('  Q 8-SID probe: volume into all 8 SIDs first : %s' % ('PASS' if q else 'FAIL %s' % first))
+    return ok and q
+
+
+def check_songs():
+    """2026-12-07 R: the SONGS screen.
+    R1 title of every song (sbuild) == xscreens.title_of: with the TITLES file, without it, with a short one
+    R2 the whole screen (screen + colour RAM) == xscreens.songs_model, from play and from the title, scrolled
+    R3 cursor: moves, stops at the ends, scrolls the 16-line window
+    R4 RETURN: play screen, same song = nothing; another = $0E05 = it + the stop command; title = carry set"""
+    import xscreens as X
+    L = info['labels']
+    ok = True
+    print('== SONGS screen (2026-12-07)')
+    full = open(NEW_SONGS + 'titles.prg', 'rb').read()[2:]
+    short = b'ONE\r\rTHREE\r\0'                    # line 2 empty -> built-in
+    M = Machine(NEW, NEW_SONGS)
+    assert bytes(M.m[0x8000:0x8000 + len(full)]) == full, 'TITLES not loaded at $8000'
+    for name, t in (('TITLES', full), ('none', b''), ('short', short)):
+        M.m[0x8000:0x8000 + 0x100] = bytes(0x100)
+        M.m[0x8000:0x8000 + len(t)] = t
+        bad = []
+        for n in list(range(1, 20)) + [42, 99]:
+            for w in (X.LINE_W, X.NOWP_W):
+                M.cpu.a, M.cpu.x = n, w
+                M.call(L['sbuild'], ())
+                want = X.petscii_sc(('%02d %s' % (n, X.title_of(n, t)))[:w].ljust(w))
+                if list(M.m[L['slbuf']:L['slbuf'] + w]) != want:
+                    bad.append((n, w))
+        r1 = not bad
+        print('  R1 titles (%s): %s%s' % (name, 'PASS' if r1 else 'FAIL', '' if r1 else ' %s' % bad[:4]))
+        ok &= r1
+    M.m[0x8000:0x8000 + 0x100] = bytes(0x100)
+    M.m[0x8000:0x8000 + len(full)] = full
+
+    def state(n, cur, top, playing, play):
+        M.m[L['seqlen']] = n; M.m[L['scur']] = cur; M.m[L['stp']] = top
+        M.m[L['cursong']] = playing; M.m[L['splay']] = play
+    for n, cur, top, playing, play in ((13, 6, 0, 4, 1), (13, 0, 0, 0, 0), (30, 20, 5, 22, 1), (30, 29, 14, 1, 1), (9, 3, 0, 9, 1)):
+        st = 'st_songp' if play else 'st_songt'
+        M.cpu.a, M.cpu.x = L[st] & 0xFF, L[st] >> 8
+        M.call(L['scrnew'], ())
+        state(n, cur, top, playing, play)
+        M.call(L['sdraw'], ())
+        codes, cols = X.model(X.songs_model(full, n, cur, top, playing, bool(play)))
+        got_c = list(M.m[0x0400:0x07E8]); got_k = [x & 15 for x in M.m[0xD800:0xDBE8]]
+        r2 = got_c == codes and got_k == cols
+        badc = next((i for i in range(1000) if got_c[i] != codes[i] or got_k[i] != cols[i]), None)
+        print('  R2 screen: %d songs, cursor %d, top %d, playing %d, %s : %s%s' % (n, cur + 1, top, playing, 'play' if play else 'title',
+              'PASS' if r2 else 'FAIL', '' if badc is None else ' (row %d col %d)' % divmod(badc, 40)))
+        ok &= r2
+    # R3: moves (sdraw runs inside smove; the screen does not matter here)
+    seq = []
+    state(30, 0, 0, 1, 1)
+    for d in [0xFF] + [1] * 16 + [1] * 13 + [1] + [0xFF] * 30:
+        M.cpu.a = d
+        M.call(L['smove'], ())
+        seq.append((M.m[L['scur']], M.m[L['stp']]))
+    want, cur, top = [], 0, 0
+    for d in [-1] + [1] * 16 + [1] * 13 + [1] + [-1] * 30:
+        if 0 <= cur + d < 30:
+            cur += d
+        top = min(top, cur)
+        top = max(top, cur - 15)
+        want.append((cur, top))
+    r3 = seq == want
+    print('  R3 cursor moves + scrolling (30 songs): %s' % ('PASS' if r3 else 'FAIL %s' % [(i, a, b) for i, (a, b) in enumerate(zip(seq, want)) if a != b][:3]))
+    ok &= r3
+    # R4
+    M2 = Machine(NEW, NEW_SONGS)
+    M2.cmd(0x0A)
+    r4 = []
+    for cur, playing, play in ((3, 4, 1), (6, 4, 1), (6, 0, 0)):
+        M2.m[L['seqlen']] = 13; M2.m[L['scur']] = cur; M2.m[L['cursong']] = playing; M2.m[L['splay']] = play
+        M2.m[0x0E05] = 0x77
+        M2.m[0x02DB] = 0
+        M2.call(L['spick'], ())
+        r4.append((M2.cpu.c, M2.m[0x0E05]))
+    # same song: nothing changes, carry clear; another: $0E05 = 7; title: $0E05 = 7, carry set
+    r4ok = r4 == [(0, 0x77), (0, 7), (1, 7)]
+    print('  R4 RETURN (same song / another / title) %s : %s' % (r4, 'PASS' if r4ok else 'FAIL'))
+    ok &= r4ok
+    return ok
+
+
 if __name__ == '__main__':
     r1 = check('chain: stop, songs 1..9 in Swinth order', [(v, None) for v in ORDER])
     r2 = check('SPACE mid-song in 1, 4, 6, 7, 8, 9', [(0x91, 1500), (2, 200), (4, 1500), (5, 300), (6, 1500), (7, 3000), (8, 1500), (9, 2000), (0x91, 300)])
@@ -795,6 +922,8 @@ if __name__ == '__main__':
     r4 = check_v5()
     r4 &= check_pal()       # 2026-12-06
     r4 &= check_screens()   # 2026-12-06
+    r4 &= check_meters()    # 2026-12-07
+    r4 &= check_songs()     # 2026-12-07
     # 2026-11-12 GitHub: was: print('ALL PASS' if (r1 and r2 and r3 and r4) else 'FAILURES')
     skip = ' (skipped: %s, reference builds not present)' % ', '.join(sorted(set(SKIPPED))) if SKIPPED else ''
     print(('ALL PASS' if (r1 and r2 and r3 and r4) else 'FAILURES') + skip)
